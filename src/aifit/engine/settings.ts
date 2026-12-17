@@ -1,0 +1,92 @@
+import type { CriterionId, DictionaryKey, Settings } from './types';
+
+/** Bump on every change to the engine's default rules (spec §13). */
+export const RUBRIC_CODE_VERSION = 1;
+
+export const effectiveRubricVersion = (settings: Settings): number =>
+  settings.rubricVersion * 1000 + RUBRIC_CODE_VERSION;
+
+export const DEFAULT_DICTIONARIES: Record<DictionaryKey, string[]> = {
+  acHeading: ['acceptance criteria', 'ac', 'definition of done', 'dod', 'kryteria akceptacji'],
+  vague: ['tbd', 'etc', 'as needed', 'user-friendly', 'fast', 'properly', 'nice', 'do ustalenia', 'itp', 'szybko', 'intuicyjnie'],
+  scope: ['out of scope', 'non-goals', 'not in scope', 'poza zakresem', 'nie obejmuje'],
+  ui: ['ui', 'frontend', 'ux', 'design', 'screen', 'form', 'mobile', 'web'],
+  openQuestion: ['tbd', 'todo', '???', 'to be decided', 'open question', 'do ustalenia', 'do potwierdzenia'],
+  auth: ['auth', 'authentication', 'login', 'sign-in', 'sign-up', 'password', 'sso', 'oauth', 'jwt', 'logowanie', 'hasło'],
+  payments: ['payment', 'billing', 'invoice', 'card', 'checkout', 'refund', 'płatność', 'faktura'],
+  security: ['security', 'permission', 'role', 'encryption', 'secret', 'vulnerability', 'uprawnienia', 'bezpieczeństwo'],
+  personalData: ['pii', 'personal data', 'gdpr', 'rodo', 'email address', 'phone number', 'dane osobowe'],
+  dataMigration: ['migration', 'delete data', 'purge', 'backfill', 'schema change', 'migracja'],
+  infrastructure: ['production config', 'terraform', 'kubernetes', 'dns', 'ci/cd', 'infrastructure', 'infrastruktura'],
+};
+
+export const DEFAULT_SETTINGS: Settings = {
+  schemaVersion: 1,
+  rubricVersion: 1,
+  thresholds: { agent: 80, hybrid: 60 },
+  weights: { C1: 20, C2: 20, C3: 25, C4: 15, C5: 20 },
+  enabledIssueTypes: ['Story', 'Task', 'Bug', 'Sub-task'],
+  maxStoryPoints: 5,
+  blockingLinkTypeName: 'Blocks',
+  relatesLinkTypeName: 'Relates',
+  designDomains: ['figma.com', 'www.figma.com'],
+  dictionaries: DEFAULT_DICTIONARIES,
+  aiDraftEnabled: false,
+};
+
+const HOSTNAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+export type ValidationError = { field: string; message: string };
+
+export function validateSettings(s: Settings): ValidationError[] {
+  const errors: ValidationError[] = [];
+  const { agent, hybrid } = s.thresholds;
+  if (!Number.isInteger(agent) || !Number.isInteger(hybrid) || hybrid < 1 || agent > 100 || hybrid >= agent) {
+    errors.push({ field: 'thresholds', message: 'Use whole numbers with 1 ≤ Ready with gaps < Agent-ready ≤ 100.' });
+  }
+  const ids: CriterionId[] = ['C1', 'C2', 'C3', 'C4', 'C5'];
+  const weights = ids.map((id) => s.weights[id]);
+  if (weights.some((w) => !Number.isInteger(w) || w < 0)) {
+    errors.push({ field: 'weights', message: 'Weights must be whole numbers of 0 or more.' });
+  } else if (weights.reduce((a, b) => a + b, 0) !== 100) {
+    errors.push({ field: 'weights', message: 'Weights must add up to 100.' });
+  }
+  if (!Number.isInteger(s.maxStoryPoints) || s.maxStoryPoints < 1) {
+    errors.push({ field: 'maxStoryPoints', message: 'Use a whole number of 1 or more.' });
+  }
+  if (s.enabledIssueTypes.length === 0) {
+    errors.push({ field: 'enabledIssueTypes', message: 'Enable at least one work item type.' });
+  }
+  for (const [key, terms] of Object.entries(s.dictionaries)) {
+    if (terms.length > 100 || terms.some((t) => t.trim().length === 0 || t.length > 60)) {
+      errors.push({ field: `dictionaries.${key}`, message: 'Use at most 100 terms of 1 to 60 characters.' });
+    }
+  }
+  if (s.designDomains.length === 0 || s.designDomains.some((d) => !HOSTNAME.test(d))) {
+    errors.push({ field: 'designDomains', message: 'Use valid host names, for example figma.com.' });
+  }
+  return errors;
+}
+
+/** Fields whose change invalidates stored scores (spec §8.2 "Version bump"). */
+export function scoringFieldsChanged(a: Settings, b: Settings): boolean {
+  const pick = (s: Settings) => ({
+    thresholds: s.thresholds,
+    weights: s.weights,
+    enabledIssueTypes: s.enabledIssueTypes,
+    storyPointsFieldId: s.storyPointsFieldId ?? null,
+    maxStoryPoints: s.maxStoryPoints,
+    acFieldId: s.acFieldId ?? null,
+    blockingLinkTypeName: s.blockingLinkTypeName,
+    relatesLinkTypeName: s.relatesLinkTypeName,
+    designDomains: s.designDomains,
+    dictionaries: s.dictionaries,
+  });
+  return JSON.stringify(pick(a)) !== JSON.stringify(pick(b));
+}
+
+/** Merge saved settings with a new draft, bumping rubricVersion when scoring changes. */
+export function nextSettings(current: Settings, draft: Settings): Settings {
+  const bump = scoringFieldsChanged(current, draft);
+  return { ...draft, schemaVersion: 1, rubricVersion: current.rubricVersion + (bump ? 1 : 0) };
+}

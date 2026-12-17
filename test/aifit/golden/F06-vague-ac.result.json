@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "rubricVersion": 1001,
+  "score": 63,
+  "band": "hybrid",
+  "bandCapped": false,
+  "projectedScore": 100,
+  "projectedBand": "agent",
+  "gapCount": 6,
+  "criteria": [
+    {
+      "id": "C1",
+      "points": 16,
+      "max": 20,
+      "failed": [
+        "C1.3"
+      ]
+    },
+    {
+      "id": "C2",
+      "points": 14,
+      "max": 20,
+      "failed": [
+        "C2.3"
+      ]
+    },
+    {
+      "id": "C3",
+      "points": 3,
+      "max": 25,
+      "failed": [
+        "C3.1",
+        "C3.2",
+        "C3.3"
+      ]
+    },
+    {
+      "id": "C4",
+      "points": 10,
+      "max": 15,
+      "failed": [
+        "C4.2"
+      ]
+    },
+    {
+      "id": "C5",
+      "points": 20,
+      "max": 20,
+      "failed": [],
+      "domains": []
+    }
+  ],
+  "gaps": [
+    {
+      "id": "C3.1",
+      "missing": 8,
+      "action": null,
+      "params": {
+        "n": 0
+      }
+    },
+    {
+      "id": "C3.2",
+      "missing": 7,
+      "action": null
+    },
+    {
+      "id": "C3.3",
+      "missing": 7,
+      "action": null
+    },
+    {
+      "id": "C2.3",
+      "missing": 6,
+      "action": "addCriteria"
+    },
+    {
+      "id": "C4.2",
+      "missing": 5,
+      "action": null
+    },
+    {
+      "id": "C1.3",
+      "missing": 4,
+      "action": null,
+      "params": {
+        "terms": [
+          "tbd",
+          "fast"
+        ]
+      }
+    }
+  ],
+  "inputHash": "sha256:53034b168591660fdeeb93b044cb40b8111ecae78262342eaa6065ee1e735379",
+  "truncated": false
+}

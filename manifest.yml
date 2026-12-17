@@ -1,0 +1,194 @@
+app:
+  id: ari:cloud:ecosystem::app/6cfe1a8d-0564-4b4d-8a68-a67289794fe7
+  runtime:
+    name: nodejs22.x
+
+modules:
+  jira:issueContext:
+    - key: ai-fit-context
+      resource: ai-fit-ui
+      render: native
+      resolver:
+        function: resolver
+      title: AI-Fit
+      label: AI-Fit
+      description: Work item readiness for AI agents
+      dynamicProperties:
+        function: context-status
+    - key: task-poker-context
+      resource: poker-ui
+      render: native
+      resolver:
+        function: resolver
+      title: Task Poker
+      label: Task Poker
+      description: Decide how this work gets delivered
+      dynamicProperties:
+        function: poker-status
+
+  jira:projectPage:
+    - key: task-poker-page
+      resource: poker-page-ui
+      render: native
+      resolver:
+        function: resolver
+      title: Task Poker
+
+  jira:adminPage:
+    - key: app-admin
+      resource: admin-ui
+      render: native
+      resolver:
+        function: resolver
+      title: AI-Fit settings
+
+  jira:entityProperty:
+    - key: ai-fit-result-index
+      entityType: issue
+      propertyKey: aifit.result
+      values:
+        - { path: score, type: number, searchAlias: aiFitScore }
+        - { path: band, type: string, searchAlias: aiFitBand }
+        - { path: gapCount, type: number, searchAlias: aiFitGaps }
+        - { path: projectedScore, type: number, searchAlias: aiFitProjected }
+        - { path: rubricVersion, type: number, searchAlias: aiFitRubric }
+        - { path: scoredAt, type: date, searchAlias: aiFitScoredAt }
+    - key: task-poker-decision-index
+      entityType: issue
+      propertyKey: taskpoker.decision
+      values:
+        - { path: status, type: string, searchAlias: tpStatus }
+        - { path: option, type: string, searchAlias: tpDecision }
+        - { path: modelTier, type: string, searchAlias: tpModelTier }
+        - { path: tokenBudget, type: number, searchAlias: tpTokenBudget }
+        - { path: iterationLimit, type: number, searchAlias: tpIterationLimit }
+        - { path: reviewer, type: string, searchAlias: tpReviewer }
+        - { path: consensusPct, type: number, searchAlias: tpConsensus }
+        - { path: decidedAt, type: date, searchAlias: tpDecidedAt }
+
+  trigger:
+    - key: issue-events
+      function: on-issue-event
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+        - avi:jira:deleted:issue
+        - avi:jira:created:issuelink
+        - avi:jira:deleted:issuelink
+      filter:
+        ignoreSelf: true
+
+  consumer:
+    - key: jobs-consumer
+      queue: ai-fit-jobs
+      function: jobs-consumer-fn
+
+  rovo:agent:
+    - key: delegation-advisor
+      name: Delegation advisor
+      description: Tells your team which Jira work items are ready to hand to an AI
+        agent and what to fix first.
+      prompt: >
+        You help software teams decide which Jira work items can be delegated to
+        an AI coding agent. Use only the actions you have: get-readiness,
+        get-delegation and list-delegation-candidates. Never invent a score or a
+        decision; cite the issue key and the AI-Fit score for every item. When
+        asked what can be delegated, call list-delegation-candidates and group
+        the items into "Ready for an agent" (band agent or decision agent),
+        "Quick wins" (gaps above 0 and projected score of 80 or more) and "Keep
+        human" (band human, capped by risk, or decision human). You are advisory
+        only and never change work items.
+      conversationStarters:
+        - Which work items in the active sprint can we hand to an agent?
+        - What should we fix first before delegating?
+      actions:
+        - get-readiness
+        - get-delegation
+        - list-delegation-candidates
+
+  action:
+    - key: get-readiness
+      name: Get AI-Fit readiness
+      function: rovo-get-readiness
+      actionVerb: GET
+      description: Returns the AI-Fit readiness score, band, criteria and fixable gaps
+        of one Jira work item.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: The Jira work item key, for example TP-14
+    - key: get-delegation
+      name: Get delegation decision
+      function: rovo-get-delegation
+      actionVerb: GET
+      description: Returns the team's delegation decision for one Jira work item
+        (human, agent or hybrid, model tier, budget, iterations and reviewer).
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: The Jira work item key, for example TP-14
+    - key: list-delegation-candidates
+      name: List delegation candidates
+      function: rovo-list-candidates
+      actionVerb: GET
+      description: Lists up to 50 open work items of a project with their AI-Fit
+        readiness and delegation decision.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key, for example TP
+        sprint:
+          title: Sprint
+          type: string
+          required: false
+          description: Use "active" for the active sprint (default) or "none" for all open
+            work items
+
+  llm:
+    - key: ai-fit-llm
+      model:
+        - claude
+
+  function:
+    - key: resolver
+      handler: index.resolver
+    - key: context-status
+      handler: index.contextStatus
+    - key: poker-status
+      handler: index.pokerStatus
+    - key: on-issue-event
+      handler: index.onIssueEvent
+    - key: jobs-consumer-fn
+      handler: index.jobsConsumer
+      timeoutSeconds: 300
+    - key: rovo-get-readiness
+      handler: index.rovoGetReadiness
+    - key: rovo-get-delegation
+      handler: index.rovoGetDelegation
+    - key: rovo-list-candidates
+      handler: index.rovoListCandidates
+
+resources:
+  - key: ai-fit-ui
+    path: src/frontend/aifit-panel.tsx
+  - key: poker-ui
+    path: src/frontend/poker-panel.tsx
+  - key: poker-page-ui
+    path: src/frontend/poker-page.tsx
+  - key: admin-ui
+    path: src/frontend/admin.tsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - storage:app
+    - read:board-scope:jira-software
+    - read:sprint:jira-software

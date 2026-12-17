@@ -1,0 +1,529 @@
+// The Task Poker session UI. Used by the issue panel now and the project page later (TP-FR-53).
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Badge,
+  Box,
+  Button,
+  ButtonGroup,
+  Heading,
+  Inline,
+  Label,
+  Lozenge,
+  Pressable,
+  ProgressBar,
+  RadioGroup,
+  SectionMessage,
+  Select,
+  Spinner,
+  Stack,
+  Text,
+  Textfield,
+  User,
+  xcss,
+} from '@forge/react';
+import { invoke } from '@forge/bridge';
+import { decisionLabel } from '../../poker/domain/property';
+import {
+  DEFAULT_AGENT_VOTE,
+  DEFAULT_POKER_SETTINGS as SETTINGS,
+  type ModelTier,
+  type Option,
+  type Reviewer,
+  type Vote,
+} from '../../poker/domain/types';
+import type { SessionView } from '../../poker/domain/view';
+import type { PokerEnvelope } from '../../poker/resolvers';
+import { suggestionFromReadiness } from '../../shared/suggestion';
+
+type Params = { option: Option | null; modelTier: ModelTier; tokenBudget: number; iterationLimit: number; reviewer: Reviewer };
+
+const OPTIONS: { value: Option; label: string; text: string }[] = [
+  { value: 'human', label: 'Human', text: 'Developer builds it. No agent involved.' },
+  { value: 'agent', label: 'Agent', text: 'Agent implements, human reviews the PR.' },
+  { value: 'hybrid', label: 'Hybrid', text: 'Agent drafts, human finishes and reviews.' },
+];
+const OPTION_LABEL: Record<Option, string> = { human: 'Human', agent: 'Agent', hybrid: 'Hybrid' };
+const TIER_LABEL: Record<ModelTier, string> = { small: 'Small', medium: 'Medium', large: 'Large' };
+const CONSENSUS: Record<string, { label: string; appearance: 'success' | 'moved' | 'removed' }> = {
+  strong: { label: 'Strong', appearance: 'success' },
+  majority: { label: 'Majority', appearance: 'moved' },
+  split: { label: 'Split', appearance: 'removed' },
+};
+
+export const formatTokens = (n: number) => (n >= 1_000_000 ? `${n / 1_000_000}M` : `${Math.round(n / 1000)}k`);
+const budgetOptions = SETTINGS.tokenBudgets.map((n) => ({ label: `≤ ${formatTokens(n)} tokens`, value: n }));
+const iterationOptions = SETTINGS.iterationLimits.map((n) => ({ label: `${n} iteration${n === 1 ? '' : 's'}`, value: n }));
+const reviewerOptions = [
+  { label: 'A person reviews the PR', value: 'human' },
+  { label: 'Another agent reviews the PR', value: 'agent' },
+];
+
+const card = xcss({
+  borderWidth: 'border.width',
+  borderStyle: 'solid',
+  borderColor: 'color.border',
+  borderRadius: 'border.radius.200',
+  width: '100%',
+});
+const cardSelected = xcss({
+  borderWidth: 'border.width.selected',
+  borderStyle: 'solid',
+  borderColor: 'color.border.selected',
+  borderRadius: 'border.radius.200',
+  backgroundColor: 'color.background.selected',
+  width: '100%',
+});
+const shareBox = xcss({ width: '120px' });
+
+const paramsFrom = (v: Partial<Vote> | null | undefined, fallbackOption: Option | null = null): Params => ({
+  option: (v?.option as Option | undefined) ?? fallbackOption,
+  modelTier: (v?.modelTier as ModelTier | null | undefined) ?? DEFAULT_AGENT_VOTE.modelTier,
+  tokenBudget: v?.tokenBudget || DEFAULT_AGENT_VOTE.tokenBudget,
+  iterationLimit: v?.iterationLimit || DEFAULT_AGENT_VOTE.iterationLimit,
+  reviewer: (v?.reviewer as Reviewer | null | undefined) ?? DEFAULT_AGENT_VOTE.reviewer,
+});
+
+const payloadOf = (p: Params) =>
+  p.option === 'human' || !p.option
+    ? { option: p.option }
+    : { option: p.option, modelTier: p.modelTier, tokenBudget: p.tokenBudget, iterationLimit: p.iterationLimit, reviewer: p.reviewer };
+
+// ---------- building blocks
+
+const OptionCards = ({ value, onChange, disabled }: { value: Option | null; onChange: (o: Option) => void; disabled?: boolean }) => (
+  <Inline space="space.100" shouldWrap>
+    {OPTIONS.map((o) => (
+      <Box key={o.value} xcss={xcss({ minWidth: '140px', flexGrow: 1 })}>
+        <Pressable
+          xcss={value === o.value ? cardSelected : card}
+          padding="space.150"
+          isDisabled={disabled}
+          onClick={() => onChange(o.value)}
+        >
+          <Stack space="space.050">
+            <Inline spread="space-between">
+              <Text weight="bold">{o.label}</Text>
+              {value === o.value && <Lozenge appearance="inprogress">Selected</Lozenge>}
+            </Inline>
+            <Text size="small" color="color.text.subtle">
+              {o.text}
+            </Text>
+          </Stack>
+        </Pressable>
+      </Box>
+    ))}
+  </Inline>
+);
+
+const ParamsEditor = ({ p, onChange, disabled }: { p: Params; onChange: (p: Params) => void; disabled?: boolean }) => {
+  if (p.option !== 'agent' && p.option !== 'hybrid') return null;
+  return (
+    <Stack space="space.150">
+      <Inline space="space.200" shouldWrap alignBlock="end">
+        <Stack space="space.050">
+          <Text size="small" weight="medium">
+            Model tier
+          </Text>
+          <ButtonGroup label="Model tier">
+            {SETTINGS.modelTiers.map((t) => (
+              <Button key={t} isSelected={p.modelTier === t} isDisabled={disabled} onClick={() => onChange({ ...p, modelTier: t })}>
+                {TIER_LABEL[t]}
+              </Button>
+            ))}
+          </ButtonGroup>
+        </Stack>
+        <Stack space="space.050">
+          <Label labelFor="tp-budget">Token budget</Label>
+          <Select
+            inputId="tp-budget"
+            isDisabled={disabled}
+            options={budgetOptions}
+            value={budgetOptions.find((o) => o.value === p.tokenBudget)}
+            onChange={(o: { value: number }) => onChange({ ...p, tokenBudget: o.value })}
+          />
+        </Stack>
+        <Stack space="space.050">
+          <Label labelFor="tp-iterations">Iteration limit</Label>
+          <Select
+            inputId="tp-iterations"
+            isDisabled={disabled}
+            options={iterationOptions}
+            value={iterationOptions.find((o) => o.value === p.iterationLimit)}
+            onChange={(o: { value: number }) => onChange({ ...p, iterationLimit: o.value })}
+          />
+        </Stack>
+      </Inline>
+      <Stack space="space.050">
+        <Text size="small" weight="medium">
+          Who reviews the result?
+        </Text>
+        <RadioGroup
+          name="tp-reviewer"
+          isDisabled={disabled}
+          options={reviewerOptions}
+          value={p.reviewer}
+          onChange={(e) => onChange({ ...p, reviewer: (e.target.value as Reviewer) ?? 'human' })}
+        />
+      </Stack>
+    </Stack>
+  );
+};
+
+const Participants = ({ s }: { s: NonNullable<SessionView['session']> }) => (
+  <Inline space="space.150" shouldWrap>
+    {s.participants.map((p) => (
+      <Inline key={p.accountId} space="space.050" alignBlock="center">
+        <User accountId={p.accountId} />
+        <Lozenge appearance={p.hasVoted ? 'success' : 'default'}>{p.hasVoted ? 'Voted' : 'Waiting'}</Lozenge>
+      </Inline>
+    ))}
+  </Inline>
+);
+
+const ReadinessLine = ({ r }: { r: SessionView['readiness'] }) =>
+  r ? (
+    <Inline space="space.100" alignBlock="center" shouldWrap>
+      <Lozenge appearance={r.band === 'agent' ? 'success' : r.band === 'hybrid' ? 'moved' : 'removed'}>{`AI-Fit ${r.score}/100`}</Lozenge>
+      {r.gapCount > 0 && <Lozenge appearance="removed">{`${r.gapCount} gap${r.gapCount === 1 ? '' : 's'}`}</Lozenge>}
+      {r.bandCapped && <Lozenge appearance="removed">Capped by risk</Lozenge>}
+    </Inline>
+  ) : (
+    <Text size="small" color="color.text.subtle">
+      AI-Fit hasn't scored this work item yet.
+    </Text>
+  );
+
+const paramsText = (v: { option: Option; modelTier: ModelTier | null; tokenBudget: number; iterationLimit: number; reviewer: Reviewer | null }) =>
+  v.option === 'human' || !v.modelTier
+    ? 'No agent'
+    : `${TIER_LABEL[v.modelTier]} · ≤ ${formatTokens(v.tokenBudget)} tokens · ${v.iterationLimit} iterations · ${v.reviewer === 'agent' ? 'AI review' : 'Human review'}`;
+
+// ---------- main component
+
+export const PokerSession = () => {
+  const [res, setRes] = useState<PokerEnvelope<SessionView> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Params>(paramsFrom(null));
+  const [final, setFinal] = useState<Params | null>(null);
+  const [note, setNote] = useState('');
+  const [tick, setTick] = useState(0);
+  const offset = useRef(0);
+
+  const last = useRef('');
+  /** Background refresh: no busy state, and no re-render when nothing changed. */
+  const poll = useCallback(async () => {
+    try {
+      const r = (await invoke('poker.getSession')) as PokerEnvelope<SessionView>;
+      if (!r.ok) return;
+      const key = JSON.stringify({ ...r.data, serverTime: '' });
+      if (key === last.current) return;
+      last.current = key;
+      offset.current = Date.parse(r.data.serverTime) - Date.now();
+      setRes(r);
+    } catch {
+      // keep the current view; the next poll retries
+    }
+  }, []);
+
+  const call = useCallback(async (fn: string, payload?: Record<string, unknown>) => {
+    setBusy(true);
+    try {
+      const r = (await invoke(`poker.${fn}`, payload)) as PokerEnvelope<SessionView>;
+      if (r.ok) {
+        offset.current = Date.parse(r.data.serverTime) - Date.now();
+        last.current = JSON.stringify({ ...r.data, serverTime: '' });
+        setRes(r);
+        setNotice(null);
+      } else if (['INVALID_STATE', 'ROUND_MISMATCH', 'TIMER_EXPIRED', 'NO_VOTES', 'VALIDATION', 'PROPERTY_WRITE_FAILED', 'RATE_LIMITED'].includes(r.error.code)) {
+        setNotice(r.error.message);
+        if (r.error.code !== 'VALIDATION' && r.error.code !== 'PROPERTY_WRITE_FAILED') {
+          const again = (await invoke('poker.getSession')) as PokerEnvelope<SessionView>;
+          if (again.ok) setRes(again);
+        }
+      } else setRes(r);
+    } catch {
+      setRes({ ok: false, error: { code: 'INTERNAL', message: 'Something went wrong. Retry.' } });
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void call('getSession');
+  }, [call]);
+
+  const view = res?.ok ? res.data : null;
+  const s = view?.session ?? null;
+
+  // Keep the local vote in sync with the server copy when the round changes.
+  useEffect(() => {
+    setDraft(paramsFrom(view?.me.myVote));
+  }, [s?.id, s?.round]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Prefill the finalize form from the suggestion once per reveal (TP-FR-25).
+  useEffect(() => {
+    if (s?.state === 'REVEALED' && s.result) {
+      const sug = s.result.suggested;
+      setFinal({
+        option: sug.option,
+        modelTier: sug.modelTier ?? DEFAULT_AGENT_VOTE.modelTier,
+        tokenBudget: sug.tokenBudget || DEFAULT_AGENT_VOTE.tokenBudget,
+        iterationLimit: sug.iterationLimit || DEFAULT_AGENT_VOTE.iterationLimit,
+        reviewer: sug.reviewer ?? DEFAULT_AGENT_VOTE.reviewer,
+      });
+      setNote('');
+    }
+  }, [s?.state, s?.round]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Polling fallback (Task Poker §7.5): only while a vote is open; a decided session is static.
+  useEffect(() => {
+    if (!s || s.state === 'DECIDED') return;
+    const t = setInterval(() => void poll(), 5_000);
+    return () => clearInterval(t);
+  }, [s?.state, poll]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Countdown (TP-FR-31/32): re-render every second, refetch at zero.
+  const remaining = useMemo(() => {
+    if (!s?.timerEndsAt || s.state !== 'VOTING') return null;
+    return Math.max(0, Math.ceil((Date.parse(s.timerEndsAt) - (Date.now() + offset.current)) / 1000));
+  }, [s?.timerEndsAt, s?.state, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (remaining === null) return;
+    if (remaining === 0) {
+      void poll();
+      return;
+    }
+    const t = setTimeout(() => setTick((x) => x + 1), 1000);
+    return () => clearTimeout(t);
+  }, [remaining, poll]);
+
+  if (!res) return <Spinner label="Loading Task Poker" />;
+  if (!res.ok) {
+    return (
+      <SectionMessage appearance="error" title="Task Poker couldn't load">
+        <Text>{res.error.message}</Text>
+        <Button onClick={() => void call('getSession')}>Retry</Button>
+      </SectionMessage>
+    );
+  }
+
+  const me = view!.me;
+  const canAct = me.role !== 'viewer';
+  const canFacilitate = me.role === 'facilitator' || me.role === 'admin';
+  const Notice = notice ? (
+    <SectionMessage appearance="warning">
+      <Text>{notice}</Text>
+    </SectionMessage>
+  ) : null;
+
+  // ---------- no session
+  if (!s) {
+    return (
+      <Stack space="space.150">
+        <Heading size="small">Decide how this work gets delivered</Heading>
+        <Text>Your team votes: a human, an AI agent, or both. The decision is saved on the work item.</Text>
+        <ReadinessLine r={view!.readiness} />
+        {Notice}
+        {canAct ? (
+          <Inline>
+            <Button appearance="primary" onClick={() => void call('startSession')} isDisabled={busy}>
+              Start Task Poker
+            </Button>
+          </Inline>
+        ) : (
+          <Text size="small" color="color.text.subtle">
+            You need edit permission on this work item to vote
+          </Text>
+        )}
+      </Stack>
+    );
+  }
+
+  const header = (
+    <Stack space="space.100">
+      <Heading size="small">Delegate this work to a human, an agent or both?</Heading>
+      <ReadinessLine r={view!.readiness} />
+    </Stack>
+  );
+
+  // ---------- voting
+  if (s.state === 'VOTING') {
+    const vote = (p: Params) => {
+      setDraft(p);
+      if (p.option) void call('castVote', { round: s.round, ...payloadOf(p) });
+    };
+    return (
+      <Stack space="space.200">
+        {header}
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <Text weight="medium">{`${s.votedCount} of ${s.participantCount} voted`}</Text>
+          <Text size="small" color="color.text.subtle">
+            · votes stay hidden until reveal
+          </Text>
+          {remaining !== null && <Lozenge appearance="inprogress">{`${remaining}s left`}</Lozenge>}
+        </Inline>
+        <Participants s={s} />
+        {Notice}
+        {canAct ? (
+          <Stack space="space.150">
+            <Text weight="medium">Your delegation vote</Text>
+            <OptionCards value={draft.option} onChange={(o) => vote({ ...draft, option: o })} disabled={busy} />
+            <ParamsEditor p={draft} onChange={vote} disabled={busy} />
+          </Stack>
+        ) : (
+          <Text size="small" color="color.text.subtle">
+            You need edit permission on this work item to vote
+          </Text>
+        )}
+        {canFacilitate ? (
+          <Inline space="space.100" shouldWrap>
+            <Button appearance="primary" onClick={() => void call('reveal', { round: s.round })} isDisabled={busy || s.votedCount === 0}>
+              Reveal votes
+            </Button>
+            <Button onClick={() => void call('resetRound')} isDisabled={busy}>
+              Reset
+            </Button>
+            <Button appearance="subtle" onClick={() => void call('startTimer', { seconds: 10 })} isDisabled={busy}>
+              10s
+            </Button>
+            <Button appearance="subtle" onClick={() => void call('startTimer', { seconds: 60 })} isDisabled={busy}>
+              1m
+            </Button>
+          </Inline>
+        ) : (
+          <Text size="small" color="color.text.subtle">
+            Only the facilitator can reveal votes
+          </Text>
+        )}
+        <Text size="small" color="color.text.subtle">
+          The decision, model tier, budget and reviewer are saved to the work item after finalize.
+        </Text>
+      </Stack>
+    );
+  }
+
+  // ---------- revealed
+  if (s.state === 'REVEALED' && s.result) {
+    const r = s.result;
+    const consensus = CONSENSUS[r.consensusLabel]!;
+    const aiFit = suggestionFromReadiness(view!.readiness);
+    return (
+      <Stack space="space.200">
+        {header}
+        <Inline space="space.100" alignBlock="center">
+          <Heading size="xsmall">Results</Heading>
+          <Lozenge appearance={consensus.appearance}>{`${r.winner ? `${r.consensusPct}% ` : ''}${consensus.label}`}</Lozenge>
+          {!r.winner && <Lozenge appearance="removed">Tie</Lozenge>}
+        </Inline>
+        {r.consensusLabel === 'split' && (
+          <Text size="small" color="color.text.subtle">
+            Consider a revote.
+          </Text>
+        )}
+        <Stack space="space.075">
+          {(['agent', 'hybrid', 'human'] as Option[]).map((o) => (
+            <Inline key={o} space="space.100" alignBlock="center">
+              <Box xcss={xcss({ width: '64px' })}>
+                <Text>{OPTION_LABEL[o]}</Text>
+              </Box>
+              <Box xcss={shareBox}>
+                <ProgressBar value={r.totalVotes ? r.distribution[o] / r.totalVotes : 0} ariaLabel={`${OPTION_LABEL[o]} votes`} />
+              </Box>
+              <Badge>{r.distribution[o]}</Badge>
+            </Inline>
+          ))}
+        </Stack>
+        {aiFit && (
+          <SectionMessage appearance="discovery">
+            <Text>{aiFit.text}</Text>
+          </SectionMessage>
+        )}
+        <Stack space="space.075">
+          {(s.votes ?? []).map((v) => (
+            <Inline key={v.voterId} space="space.100" alignBlock="center" shouldWrap>
+              <User accountId={v.voterId} />
+              <Lozenge appearance="inprogress">{OPTION_LABEL[v.option]}</Lozenge>
+              <Text size="small" color="color.text.subtle">
+                {paramsText(v)}
+              </Text>
+            </Inline>
+          ))}
+        </Stack>
+        {Notice}
+        {canFacilitate && final ? (
+          <Stack space="space.150">
+            <Heading size="xsmall">Suggested decision</Heading>
+            <OptionCards value={final.option} onChange={(o) => setFinal({ ...final, option: o })} disabled={busy} />
+            {!final.option && (
+              <Text size="small" color="color.text.danger">
+                It's a tie. Pick the option.
+              </Text>
+            )}
+            <ParamsEditor p={final} onChange={setFinal} disabled={busy} />
+            <Stack space="space.050">
+              <Label labelFor="tp-note">Note (optional)</Label>
+              <Textfield id="tp-note" value={note} maxLength={280} onChange={(e) => setNote(String(e.target.value ?? ''))} />
+            </Stack>
+            <Inline space="space.100">
+              <Button
+                appearance="primary"
+                isDisabled={busy || !final.option}
+                onClick={() => void call('finalize', { round: s.round, ...payloadOf(final), note })}
+              >
+                Finalize decision
+              </Button>
+              <Button onClick={() => void call('revote')} isDisabled={busy}>
+                Revote
+              </Button>
+            </Inline>
+          </Stack>
+        ) : (
+          <Text size="small" color="color.text.subtle">
+            Waiting for the facilitator to finalize.
+          </Text>
+        )}
+      </Stack>
+    );
+  }
+
+  // ---------- decided
+  const d = s.decision;
+  return (
+    <Stack space="space.150">
+      {header}
+      {d ? (
+        <Stack space="space.100">
+          <Inline space="space.100" alignBlock="center">
+            <Lozenge appearance="success" isBold>
+              {decisionLabel(d)}
+            </Lozenge>
+            <Text size="small" color="color.text.subtle">{`${d.consensusPct}% consensus · ${d.voteCount} votes`}</Text>
+          </Inline>
+          <Text>{paramsText(d)}</Text>
+          {d.note && <Text>{`Note: ${d.note}`}</Text>}
+          <Inline space="space.050" alignBlock="center">
+            <Text size="small" color="color.text.subtle">
+              Decided by
+            </Text>
+            <User accountId={d.decidedBy} />
+            <Text size="small" color="color.text.subtle">{`on ${d.decidedAt.slice(0, 10)}`}</Text>
+          </Inline>
+        </Stack>
+      ) : (
+        <Text>Decided.</Text>
+      )}
+      {Notice}
+      {canFacilitate && (
+        <Inline space="space.100">
+          <Button onClick={() => void call('reopen')} isDisabled={busy}>
+            Reopen
+          </Button>
+          <Button appearance="subtle" onClick={() => void call('cancel', { clearDecision: true })} isDisabled={busy}>
+            Cancel and clear decision
+          </Button>
+        </Inline>
+      )}
+    </Stack>
+  );
+};

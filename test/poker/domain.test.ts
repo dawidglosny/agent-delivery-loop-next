@@ -1,0 +1,366 @@
+import { describe, expect, it } from 'vitest';
+import { aggregate, median, snapUp } from '../../src/poker/domain/aggregate';
+import { decisionLabel, statusLozenge, toProperty } from '../../src/poker/domain/property';
+import {
+  applyTimer,
+  authorize,
+  buildDecision,
+  checkVote,
+  currentVotes,
+  markDecided,
+  newSession,
+  nextRound,
+  reopen,
+  resolveRole,
+  reveal,
+  setParticipants,
+  startTimer,
+  withParticipant,
+  type Action,
+} from '../../src/poker/domain/session';
+import { DEFAULT_POKER_SETTINGS as S, type ModelTier, type Reviewer, type Role, type Vote } from '../../src/poker/domain/types';
+import { validateNote, validateParams, validateParticipants, validateSprintBudget } from '../../src/poker/domain/validation';
+import { suggestionFromReadiness } from '../../src/shared/suggestion';
+
+let n = 0;
+const agent = (tier: ModelTier, budget: number, iters: number, reviewer: Reviewer = 'human'): Vote => ({
+  voterId: `u${n++}`,
+  option: 'agent',
+  modelTier: tier,
+  tokenBudget: budget,
+  iterationLimit: iters,
+  reviewer,
+});
+const hybrid = (tier: ModelTier, budget: number, iters: number, reviewer: Reviewer = 'human'): Vote => ({
+  ...agent(tier, budget, iters, reviewer),
+  option: 'hybrid',
+});
+const human = (): Vote => ({ voterId: `u${n++}`, option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null });
+
+describe('aggregation fixtures (Task Poker §8.7 + reviewer)', () => {
+  it('A: 3 agent / 1 human → agent, 75% majority, M · 200k · 5, reviewer human', () => {
+    const r = aggregate(
+      [agent('medium', 200_000, 5, 'human'), agent('medium', 100_000, 3, 'human'), agent('large', 500_000, 5, 'agent'), human()],
+      S,
+    );
+    expect(r.distribution).toEqual({ human: 1, agent: 3, hybrid: 0 });
+    expect(r.winner).toBe('agent');
+    expect(r.consensusPct).toBe(75);
+    expect(r.consensusLabel).toBe('majority');
+    expect(r.suggested).toEqual({ option: 'agent', modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 5, reviewer: 'human' });
+  });
+
+  it('B: agent vs hybrid tie → no winner, split; tier tie goes up; medians snap up', () => {
+    const r = aggregate([agent('small', 50_000, 1), hybrid('medium', 200_000, 5)], S);
+    expect(r.winner).toBeNull();
+    expect(r.consensusPct).toBe(0);
+    expect(r.consensusLabel).toBe('split');
+    expect(r.suggested).toMatchObject({ option: null, modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 3 });
+  });
+
+  it('C: all human → 100% strong, no parameters', () => {
+    const r = aggregate([human(), human(), human()], S);
+    expect(r.winner).toBe('human');
+    expect(r.consensusLabel).toBe('strong');
+    expect(r.suggested).toEqual({ option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null });
+  });
+
+  it('D: a single agent vote', () => {
+    const r = aggregate([agent('large', 1_000_000, 10, 'agent')], S);
+    expect(r.consensusPct).toBe(100);
+    expect(r.suggested).toEqual({ option: 'agent', modelTier: 'large', tokenBudget: 1_000_000, iterationLimit: 10, reviewer: 'agent' });
+  });
+
+  it('E: tier L wins 2×, median 150k → 200k, median 4 → 5', () => {
+    const r = aggregate(
+      [agent('small', 50_000, 1), agent('medium', 100_000, 3), agent('large', 200_000, 5), hybrid('large', 500_000, 10)],
+      S,
+    );
+    expect(r.winner).toBe('agent');
+    expect(r.consensusPct).toBe(75);
+    expect(r.suggested).toMatchObject({ modelTier: 'large', tokenBudget: 200_000, iterationLimit: 5 });
+  });
+
+  it('F: reviewer tie goes to human (IA-FR-02)', () => {
+    const r = aggregate([agent('medium', 200_000, 5, 'human'), agent('medium', 200_000, 5, 'agent')], S);
+    expect(r.suggested.reviewer).toBe('human');
+    const r2 = aggregate([agent('medium', 200_000, 5, 'agent'), agent('medium', 200_000, 5, 'agent'), agent('medium', 200_000, 5, 'human')], S);
+    expect(r2.suggested.reviewer).toBe('agent');
+  });
+
+  it('empty input', () => {
+    const r = aggregate([], S);
+    expect(r).toMatchObject({ totalVotes: 0, winner: null, consensusPct: 0, consensusLabel: 'split' });
+  });
+
+  it('a winner below 50% is split, not majority', () => {
+    const r = aggregate(
+      [
+        agent('small', 50_000, 1),
+        agent('small', 50_000, 1),
+        agent('small', 50_000, 1),
+        human(),
+        human(),
+        hybrid('small', 50_000, 1),
+        hybrid('small', 50_000, 1),
+      ],
+      S,
+    );
+    expect(r.winner).toBe('agent');
+    expect(r.consensusPct).toBe(43);
+    expect(r.consensusLabel).toBe('split');
+  });
+
+  it('median and snapUp', () => {
+    expect(median([5, 1, 3])).toBe(3);
+    expect(median([1, 2, 3, 4])).toBe(2.5);
+    expect(median([])).toBe(0);
+    expect(snapUp(125_000, S.tokenBudgets)).toBe(200_000);
+    expect(snapUp(5_000_000, S.tokenBudgets)).toBe(1_000_000);
+    expect(snapUp(3, S.iterationLimits)).toBe(3);
+  });
+});
+
+describe('roles and authorization (§3.1)', () => {
+  it('resolves roles', () => {
+    expect(resolveRole({ accountId: 'a', facilitatorId: 'a', canEdit: true, canAdmin: false })).toBe('facilitator');
+    expect(resolveRole({ accountId: 'b', facilitatorId: 'a', canEdit: true, canAdmin: false })).toBe('participant');
+    expect(resolveRole({ accountId: 'b', facilitatorId: 'a', canEdit: false, canAdmin: false })).toBe('viewer');
+    expect(resolveRole({ accountId: 'c', facilitatorId: 'a', canEdit: true, canAdmin: true })).toBe('admin');
+    expect(resolveRole({ accountId: 'a', facilitatorId: null, canEdit: true, canAdmin: false })).toBe('participant');
+  });
+
+  const table: [Action, Role, 'VOTING' | 'REVEALED' | 'DECIDED' | null, string | true][] = [
+    ['start', 'participant', null, true],
+    ['start', 'viewer', null, 'FORBIDDEN'],
+    ['vote', 'viewer', 'VOTING', 'FORBIDDEN'], // AC-09
+    ['vote', 'participant', 'VOTING', true],
+    ['vote', 'participant', 'REVEALED', 'INVALID_STATE'],
+    ['vote', 'participant', null, 'NOT_FOUND'],
+    ['reveal', 'participant', 'VOTING', 'FORBIDDEN'], // AC-10
+    ['reveal', 'admin', 'VOTING', true], // AC-10
+    ['reveal', 'facilitator', 'REVEALED', true],
+    ['reveal', 'facilitator', 'DECIDED', 'INVALID_STATE'],
+    ['resetRound', 'facilitator', 'VOTING', true],
+    ['resetRound', 'facilitator', 'REVEALED', 'INVALID_STATE'],
+    ['revote', 'facilitator', 'REVEALED', true],
+    ['revote', 'facilitator', 'VOTING', 'INVALID_STATE'],
+    ['startTimer', 'facilitator', 'VOTING', true],
+    ['finalize', 'facilitator', 'REVEALED', true],
+    ['finalize', 'facilitator', 'VOTING', 'INVALID_STATE'],
+    ['finalize', 'participant', 'REVEALED', 'FORBIDDEN'],
+    ['reopen', 'admin', 'DECIDED', true],
+    ['reopen', 'facilitator', 'VOTING', 'INVALID_STATE'],
+    ['cancel', 'facilitator', 'DECIDED', true],
+    ['cancel', 'participant', 'VOTING', 'FORBIDDEN'],
+    ['cancel', 'admin', null, 'NOT_FOUND'],
+    ['updateParticipants', 'facilitator', 'VOTING', true],
+    ['updateParticipants', 'facilitator', 'DECIDED', 'INVALID_STATE'],
+  ];
+  it.each(table)('%s by %s in %s → %s', (action, role, state, expected) => {
+    const r = authorize(action, role, state);
+    if (expected === true) expect(r.ok).toBe(true);
+    else expect(r.ok ? 'ok' : r.error.code).toBe(expected);
+  });
+});
+
+describe('session lifecycle', () => {
+  const now = '2026-12-17T10:00:00.000Z';
+  const later = (s: number) => new Date(Date.parse(now) + s * 1000).toISOString();
+  const fresh = () =>
+    newSession({ id: 's1', issueId: '10014', projectId: '100', facilitatorId: 'a', participantIds: ['b', 'a', 'c'], now });
+
+  it('AC-01: starts in VOTING round 1 with the facilitator as participant', () => {
+    const s = fresh();
+    expect(s).toMatchObject({ state: 'VOTING', round: 1, facilitatorId: 'a' });
+    expect(s.participantIds).toEqual(['a', 'b', 'c']);
+  });
+
+  it('auto-joins a voter (TP-FR-08)', () => {
+    expect(withParticipant(fresh(), 'd').participantIds).toEqual(['a', 'b', 'c', 'd']);
+    const s = fresh();
+    expect(withParticipant(s, 'a')).toBe(s);
+  });
+
+  it('counts only current-round votes of participants', () => {
+    const s = { ...fresh(), round: 2 };
+    const votes = [
+      { ...agent('small', 50_000, 1), voterId: 'a', round: 2 },
+      { ...agent('small', 50_000, 1), voterId: 'b', round: 1 },
+      { ...agent('small', 50_000, 1), voterId: 'zz', round: 2 },
+    ];
+    expect(currentVotes(s, votes).map((v) => v.voterId)).toEqual(['a']);
+  });
+
+  it('reveal needs a vote and is idempotent; AC-05 shows the aggregation', () => {
+    expect(reveal(fresh(), [], S, now)).toMatchObject({ ok: false, error: { code: 'NO_VOTES' } });
+    const votes = [agent('medium', 200_000, 5), agent('medium', 100_000, 3), agent('large', 500_000, 5), human()];
+    const r = reveal(fresh(), votes, S, now);
+    if (!r.ok) throw new Error('expected ok');
+    expect(r.value.state).toBe('REVEALED');
+    expect(r.value.result?.consensusLabel).toBe('majority');
+    const again = reveal(r.value, [], S, later(5));
+    expect(again).toEqual({ ok: true, value: r.value });
+  });
+
+  it('AC-13: reset clears the round; revote keeps history', () => {
+    const s = nextRound(fresh(), now);
+    expect(s).toMatchObject({ round: 2, state: 'VOTING' });
+    expect(s.history).toEqual([]);
+    const revealed = reveal(fresh(), [human()], S, now);
+    if (!revealed.ok) throw new Error();
+    const revoted = nextRound(revealed.value, later(1));
+    expect(revoted.round).toBe(2);
+    expect(revoted.history).toHaveLength(1);
+    expect(revoted.result).toBeNull();
+  });
+
+  it('history keeps the last 10 rounds', () => {
+    let s = fresh();
+    for (let i = 0; i < 12; i++) {
+      const r = reveal(s, [human()], S, now);
+      if (!r.ok) throw new Error();
+      s = nextRound(r.value, now);
+    }
+    expect(s.history).toHaveLength(10);
+    expect(s.history[0]!.round).toBe(3);
+  });
+
+  it('AC-11 / AC-12: timer expiry reveals lazily and rejects late votes', () => {
+    const t = startTimer(fresh(), 10, now);
+    if (!t.ok) throw new Error();
+    expect(checkVote(t.value, 1, later(5)).ok).toBe(true);
+    expect(checkVote(t.value, 1, later(11))).toMatchObject({ ok: false, error: { code: 'TIMER_EXPIRED' } });
+    expect(applyTimer(t.value, [human()], S, later(5))).toBe(t.value);
+    expect(applyTimer(t.value, [human(), human()], S, later(30)).state).toBe('REVEALED');
+    const noVotes = applyTimer(t.value, [], S, later(30));
+    expect(noVotes).toMatchObject({ state: 'VOTING', timerEndsAt: null });
+    expect(startTimer(fresh(), 30, now)).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
+  });
+
+  it('rejects votes on a stale round or in the wrong state', () => {
+    expect(checkVote(fresh(), 2, now)).toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } });
+    const r = reveal(fresh(), [human()], S, now);
+    if (!r.ok) throw new Error();
+    expect(checkVote(r.value, 1, now)).toMatchObject({ ok: false, error: { code: 'INVALID_STATE' } });
+  });
+
+  it('AC-07: finalize builds the property; reopen moves to VOTING with history', () => {
+    const r = reveal(fresh(), [agent('medium', 200_000, 5), agent('medium', 200_000, 5), agent('medium', 200_000, 5), human()], S, now);
+    if (!r.ok) throw new Error();
+    const params = validateParams({ option: 'agent', modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 5, reviewer: 'agent' }, S);
+    if (!params.ok) throw new Error();
+    const d = buildDecision(r.value, params.value, 'Reuse existing form components', 'a', later(60));
+    const decided = markDecided(r.value, d, later(60));
+    expect(decided.state).toBe('DECIDED');
+    expect(toProperty(d)).toEqual({
+      schemaVersion: 1,
+      status: 'decided',
+      option: 'agent',
+      modelTier: 'medium',
+      tokenBudget: 200_000,
+      iterationLimit: 5,
+      reviewer: 'agent',
+      consensusPct: 75,
+      voteCount: 4,
+      round: 1,
+      decidedBy: 'a',
+      decidedAt: later(60),
+      note: 'Reuse existing form components',
+    });
+    const reopened = reopen(decided, later(120));
+    expect(reopened).toMatchObject({ state: 'VOTING', round: 2 });
+    expect(reopened.decision).toEqual(d);
+    expect(reopened.history.at(-1)?.decision).toEqual(d);
+  });
+
+  it('TP-FR-09: removing a participant reports who to drop; the facilitator stays', () => {
+    const { session, removed } = setParticipants(fresh(), ['b'], now);
+    expect(session.participantIds).toEqual(['a', 'b']);
+    expect(removed).toEqual(['c']);
+  });
+});
+
+describe('validation', () => {
+  it('AC-02: human drops parameters; agent requires them', () => {
+    expect(validateParams({ option: 'human', modelTier: 'large', tokenBudget: 1, reviewer: 'agent' }, S)).toEqual({
+      ok: true,
+      value: { option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null },
+    });
+    const bad: [Record<string, unknown>, string][] = [
+      [{ option: 'robot' }, 'option'],
+      [{ option: 'agent' }, 'modelTier'],
+      [{ option: 'agent', modelTier: 'medium', tokenBudget: 123 }, 'tokenBudget'],
+      [{ option: 'agent', modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 7 }, 'iterationLimit'],
+      [{ option: 'hybrid', modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 5 }, 'reviewer'],
+    ];
+    for (const [input, field] of bad) {
+      const r = validateParams(input, S);
+      expect(r.ok ? 'ok' : r.error.field).toBe(field);
+    }
+  });
+
+  it('notes are cleaned and limited to 280 characters', () => {
+    expect(validateNote('  a\u0007b\n ')).toEqual({ ok: true, value: 'a b' });
+    expect(validateNote(undefined)).toEqual({ ok: true, value: '' });
+    expect(validateNote('x'.repeat(281)).ok).toBe(false);
+    expect(validateNote(5).ok).toBe(false);
+  });
+
+  it('participants: valid account ids, at most 20, deduplicated', () => {
+    expect(validateParticipants(['5b10ac8d82e05b22cc7d4ef5', '5b10ac8d82e05b22cc7d4ef5'], S)).toEqual({
+      ok: true,
+      value: ['5b10ac8d82e05b22cc7d4ef5'],
+    });
+    expect(validateParticipants(['bad id!'], S).ok).toBe(false);
+    expect(validateParticipants(Array.from({ length: 21 }, (_, i) => `u${i}`), S).ok).toBe(false);
+    expect(validateParticipants(undefined, S)).toEqual({ ok: true, value: [] });
+  });
+
+  it('sprint budget is a whole number from 0 to 100M', () => {
+    expect(validateSprintBudget(1_000_000)).toEqual({ ok: true, value: 1_000_000 });
+    expect(validateSprintBudget(-1).ok).toBe(false);
+    expect(validateSprintBudget(1.5).ok).toBe(false);
+    expect(validateSprintBudget(100_000_001).ok).toBe(false);
+  });
+});
+
+describe('labels', () => {
+  it('AC-15 / IA-FR-05: decision labels', () => {
+    expect(decisionLabel({ option: 'agent', modelTier: 'medium', reviewer: 'agent' })).toBe('Agent · M · AI review');
+    expect(decisionLabel({ option: 'hybrid', modelTier: 'large', reviewer: 'human' })).toBe('Hybrid · L · Human review');
+    expect(decisionLabel({ option: 'human', modelTier: null, reviewer: null })).toBe('Human');
+    expect(statusLozenge('DECIDED', undefined, { option: 'agent', modelTier: 'medium', reviewer: 'agent' })).toEqual({
+      label: 'Agent · M',
+      appearance: 'success',
+    });
+    expect(statusLozenge('VOTING', { voted: 2, total: 5 })).toEqual({ label: 'Voting 2/5', appearance: 'inprogress' });
+    expect(statusLozenge('REVEALED').appearance).toBe('moved');
+    expect(statusLozenge('NONE')).toEqual({ label: 'Not started', appearance: 'default' });
+    expect(statusLozenge('DECIDED').label).toBe('Decided');
+  });
+
+  it('toProperty clears parameters for human decisions', () => {
+    const p = toProperty({
+      option: 'human',
+      modelTier: 'large',
+      tokenBudget: 5,
+      iterationLimit: 5,
+      reviewer: 'agent',
+      note: '',
+      consensusPct: 100,
+      voteCount: 3,
+      round: 1,
+      decidedBy: 'a',
+      decidedAt: 'x',
+    });
+    expect(p).toMatchObject({ modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null });
+  });
+
+  it('IA-FR-13: AI-Fit suggestion from the band', () => {
+    expect(suggestionFromReadiness(null)).toBeNull();
+    expect(suggestionFromReadiness({ band: 'agent', bandCapped: false })).toEqual({ option: 'agent', text: 'AI-Fit suggests: Agent' });
+    expect(suggestionFromReadiness({ band: 'hybrid', bandCapped: true })?.text).toBe('AI-Fit suggests: Hybrid (capped by risk)');
+    expect(suggestionFromReadiness({ band: 'human', bandCapped: false })?.option).toBe('human');
+  });
+});

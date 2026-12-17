@@ -1,0 +1,73 @@
+import type { Decision, ModelTier, Option, Reviewer } from './types';
+
+/** Public contract `taskpoker.decision` (Task Poker §8.4 + reviewer, IA-FR-04). */
+export type DecisionProperty = {
+  schemaVersion: 1;
+  status: 'decided' | 'voting';
+  option: Option;
+  modelTier: ModelTier | null;
+  tokenBudget: number;
+  iterationLimit: number;
+  reviewer: Reviewer | null;
+  consensusPct: number;
+  voteCount: number;
+  round: number;
+  decidedBy: string;
+  decidedAt: string;
+  note: string;
+};
+
+export const DECISION_PROPERTY_KEY = 'taskpoker.decision';
+
+export function toProperty(d: Decision, status: 'decided' | 'voting' = 'decided'): DecisionProperty {
+  const human = d.option === 'human';
+  return {
+    schemaVersion: 1,
+    status,
+    option: d.option,
+    modelTier: human ? null : d.modelTier,
+    tokenBudget: human ? 0 : d.tokenBudget,
+    iterationLimit: human ? 0 : d.iterationLimit,
+    reviewer: human ? null : d.reviewer,
+    consensusPct: d.consensusPct,
+    voteCount: d.voteCount,
+    round: d.round,
+    decidedBy: d.decidedBy,
+    decidedAt: d.decidedAt,
+    note: d.note,
+  };
+}
+
+const TIER_SHORT: Record<ModelTier, string> = { small: 'S', medium: 'M', large: 'L' };
+const OPTION_LABEL: Record<Option, string> = { human: 'Human', agent: 'Agent', hybrid: 'Hybrid' };
+
+/** "Agent · M · AI review", "Hybrid · L · Human review" or "Human" (TP-FR-41, IA-FR-05). */
+export function decisionLabel(d: Pick<DecisionProperty, 'option' | 'modelTier' | 'reviewer'>, withReviewer = true): string {
+  if (d.option === 'human' || !d.modelTier) return OPTION_LABEL[d.option];
+  const base = `${OPTION_LABEL[d.option]} · ${TIER_SHORT[d.modelTier]}`;
+  if (!withReviewer || !d.reviewer) return base;
+  return `${base} · ${d.reviewer === 'agent' ? 'AI review' : 'Human review'}`;
+}
+
+export type StatusLozenge = {
+  label: string;
+  appearance: 'default' | 'inprogress' | 'moved' | 'success';
+};
+
+/** Collapsed panel status (TP-FR-41). */
+export function statusLozenge(
+  state: 'NONE' | 'VOTING' | 'REVEALED' | 'DECIDED',
+  counts?: { voted: number; total: number },
+  decision?: Pick<DecisionProperty, 'option' | 'modelTier' | 'reviewer'> | null,
+): StatusLozenge {
+  switch (state) {
+    case 'VOTING':
+      return { label: `Voting ${counts?.voted ?? 0}/${counts?.total ?? 0}`, appearance: 'inprogress' };
+    case 'REVEALED':
+      return { label: 'Revealed', appearance: 'moved' };
+    case 'DECIDED':
+      return decision ? { label: decisionLabel(decision, false), appearance: 'success' } : { label: 'Decided', appearance: 'success' };
+    default:
+      return { label: 'Not started', appearance: 'default' };
+  }
+}

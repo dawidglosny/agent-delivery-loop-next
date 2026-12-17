@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "rubricVersion": 1001,
+  "score": 85,
+  "band": "hybrid",
+  "bandCapped": true,
+  "projectedScore": 85,
+  "projectedBand": "hybrid",
+  "gapCount": 0,
+  "criteria": [
+    {
+      "id": "C1",
+      "points": 20,
+      "max": 20,
+      "failed": []
+    },
+    {
+      "id": "C2",
+      "points": 20,
+      "max": 20,
+      "failed": []
+    },
+    {
+      "id": "C3",
+      "points": 25,
+      "max": 25,
+      "failed": []
+    },
+    {
+      "id": "C4",
+      "points": 15,
+      "max": 15,
+      "failed": []
+    },
+    {
+      "id": "C5",
+      "points": 5,
+      "max": 20,
+      "failed": [],
+      "domains": [
+        "auth",
+        "payments",
+        "personal-data"
+      ]
+    }
+  ],
+  "gaps": [],
+  "inputHash": "sha256:7b71d30af7e62c8add0ea476b6eed0b7e873deb72e7de0948fcde35e3a5dd1ea",
+  "truncated": false
+}

@@ -1,0 +1,116 @@
+// Pure types for the Task Poker domain. No Forge imports in src/poker/domain/**.
+
+export type Option = 'human' | 'agent' | 'hybrid';
+export type ModelTier = 'small' | 'medium' | 'large';
+/** Who reviews the agent's work (IA-FR-01). */
+export type Reviewer = 'human' | 'agent';
+export type SessionState = 'VOTING' | 'REVEALED' | 'DECIDED';
+export type Role = 'viewer' | 'participant' | 'facilitator' | 'admin';
+
+export type Vote = {
+  voterId: string;
+  option: Option;
+  modelTier: ModelTier | null;
+  tokenBudget: number; // 0 for human
+  iterationLimit: number; // 0 for human
+  reviewer: Reviewer | null; // null for human
+};
+
+export type ConsensusLabel = 'strong' | 'majority' | 'split';
+
+export type Result = {
+  totalVotes: number;
+  distribution: Record<Option, number>;
+  winner: Option | null; // null = tie
+  consensusPct: number; // 0 on tie
+  consensusLabel: ConsensusLabel;
+  suggested: {
+    option: Option | null;
+    modelTier: ModelTier | null;
+    tokenBudget: number;
+    iterationLimit: number;
+    reviewer: Reviewer | null;
+  };
+};
+
+export type Decision = {
+  option: Option;
+  modelTier: ModelTier | null;
+  tokenBudget: number;
+  iterationLimit: number;
+  reviewer: Reviewer | null;
+  note: string;
+  consensusPct: number;
+  voteCount: number;
+  round: number;
+  decidedBy: string;
+  decidedAt: string;
+};
+
+export type HistoryItem = { round: number; result: Result | null; decision: Decision | null; at: string };
+
+export type Session = {
+  id: string;
+  issueId: string;
+  projectId: string;
+  state: SessionState;
+  round: number;
+  facilitatorId: string;
+  participantIds: string[];
+  timerEndsAt: string | null;
+  revealedAt: string | null;
+  result: Result | null;
+  decision: Decision | null;
+  history: HistoryItem[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PokerSettings = {
+  schemaVersion: 1;
+  tokenBudgets: number[];
+  iterationLimits: number[];
+  modelTiers: ModelTier[];
+  consensusStrong: number;
+  consensusMajority: number;
+  maxParticipants: number;
+};
+
+export const DEFAULT_POKER_SETTINGS: PokerSettings = {
+  schemaVersion: 1,
+  tokenBudgets: [50_000, 100_000, 200_000, 500_000, 1_000_000],
+  iterationLimits: [1, 3, 5, 10],
+  modelTiers: ['small', 'medium', 'large'],
+  consensusStrong: 80,
+  consensusMajority: 50,
+  maxParticipants: 20,
+};
+
+/** Defaults when a user first picks Agent or Hybrid (TP-FR-12, IA-FR-01). */
+export const DEFAULT_AGENT_VOTE = {
+  modelTier: 'medium' as ModelTier,
+  tokenBudget: 200_000,
+  iterationLimit: 5,
+  reviewer: 'human' as Reviewer,
+};
+
+export type ErrorCode =
+  | 'FORBIDDEN'
+  | 'NOT_FOUND'
+  | 'INVALID_STATE'
+  | 'ROUND_MISMATCH'
+  | 'TIMER_EXPIRED'
+  | 'VALIDATION'
+  | 'NO_VOTES'
+  | 'PROPERTY_WRITE_FAILED'
+  | 'RATE_LIMITED'
+  | 'INTERNAL';
+
+export type DomainError = { code: ErrorCode; message: string; field?: string };
+export type Outcome<T> = { ok: true; value: T } | { ok: false; error: DomainError };
+
+export const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
+export const fail = <T = never>(code: ErrorCode, message: string, field?: string): Outcome<T> => ({
+  ok: false,
+  error: { code, message, ...(field ? { field } : {}) },
+});

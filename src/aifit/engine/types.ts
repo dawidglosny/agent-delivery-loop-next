@@ -1,0 +1,118 @@
+// Pure types for the AI-Fit engine. No Forge imports in src/aifit/engine/**.
+
+export type AdfMark = { type: string; attrs?: Record<string, unknown> };
+
+export type AdfNode = {
+  type: string;
+  text?: string;
+  attrs?: Record<string, unknown>;
+  marks?: AdfMark[];
+  content?: AdfNode[];
+};
+
+export type StatusCategory = 'new' | 'indeterminate' | 'done';
+
+/**
+ * An issue link seen from the scored issue.
+ * direction 'inward': the other issue is the link's inwardIssue, so for the
+ * "Blocks" type this issue "is blocked by" the other issue.
+ */
+export type IssueLinkInput = {
+  id: string;
+  typeName: string;
+  direction: 'inward' | 'outward';
+  otherKey: string;
+  otherStatusCategory: StatusCategory;
+};
+
+export type IssueInputs = {
+  issueKey: string;
+  summary: string;
+  descriptionAdf: AdfNode | null;
+  labels: string[];
+  components: string[];
+  issueTypeName: string;
+  storyPoints: number | null;
+  acFieldValue: string | null;
+  childCount: number;
+  issueLinks: IssueLinkInput[];
+  remoteLinkUrls: string[];
+  /** Development info (branch, commit or PR). Undefined when not available. */
+  hasDevInfo?: boolean;
+};
+
+export type DictionaryKey =
+  | 'acHeading'
+  | 'vague'
+  | 'scope'
+  | 'ui'
+  | 'openQuestion'
+  | 'auth'
+  | 'payments'
+  | 'security'
+  | 'personalData'
+  | 'dataMigration'
+  | 'infrastructure';
+
+export type CriterionId = 'C1' | 'C2' | 'C3' | 'C4' | 'C5';
+
+export type Settings = {
+  schemaVersion: 1;
+  rubricVersion: number;
+  thresholds: { agent: number; hybrid: number };
+  weights: Record<CriterionId, number>;
+  enabledIssueTypes: string[];
+  storyPointsFieldId?: string;
+  maxStoryPoints: number;
+  acFieldId?: string;
+  blockingLinkTypeName: string;
+  relatesLinkTypeName: string;
+  designDomains: string[];
+  dictionaries: Record<DictionaryKey, string[]>;
+  aiDraftEnabled: boolean;
+};
+
+export type Band = 'agent' | 'hybrid' | 'human';
+
+export type RiskDomain =
+  | 'auth'
+  | 'payments'
+  | 'security'
+  | 'personal-data'
+  | 'data-migration'
+  | 'infrastructure';
+
+export type GapAction = 'addCriteria' | 'linkDesign' | null;
+
+export type Gap = {
+  id: string; // sub-check id, e.g. "C1.1"
+  missing: number;
+  action: GapAction;
+  params?: Record<string, string | number | string[]>;
+};
+
+export type CriterionResult = {
+  id: CriterionId;
+  points: number;
+  max: number;
+  failed: string[];
+  domains?: RiskDomain[];
+};
+
+/** The engine output. Stored as the `aifit.result` issue property (plus scoredAt). */
+export type ScoreResult = {
+  schemaVersion: 1;
+  rubricVersion: number;
+  score: number;
+  band: Band;
+  bandCapped: boolean;
+  projectedScore: number;
+  projectedBand: Band;
+  gapCount: number;
+  criteria: CriterionResult[];
+  gaps: Gap[];
+  inputHash: string;
+  truncated: boolean;
+};
+
+export type StoredResult = ScoreResult & { scoredAt: string };

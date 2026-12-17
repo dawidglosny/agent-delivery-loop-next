@@ -1,0 +1,246 @@
+// Task Poker resolvers (Task Poker spec §7.3, with the reviewer from IA-FR-01..04).
+import type Resolver from '@forge/resolver';
+import { randomUUID } from 'node:crypto';
+import {
+  applyTimer,
+  authorize,
+  buildDecision,
+  checkVote,
+  currentVotes,
+  markDecided,
+  newSession,
+  nextRound,
+  reopen,
+  resolveRole,
+  reveal,
+  startTimer,
+  withParticipant,
+  type Action,
+} from './domain/session';
+import { DECISION_PROPERTY_KEY, toProperty } from './domain/property';
+import { DEFAULT_POKER_SETTINGS as SETTINGS, type ErrorCode, type Role, type Session, type Vote } from './domain/types';
+import { validateNote, validateParams, validateParticipants } from './domain/validation';
+import { toSessionView, type ReadinessSummary, type SessionView } from './domain/view';
+import * as store from './store';
+import { getReadiness } from '../shared/readiness';
+import { jira, JiraError } from '../infra/jira';
+
+export type PokerEnvelope<T> = { ok: true; data: T } | { ok: false; error: { code: ErrorCode; message: string; field?: string } };
+
+type Ctx = {
+  accountId?: string;
+  extension?: { issue?: { id?: string | number; key?: string }; project?: { id?: string | number } };
+};
+
+const fail = (code: ErrorCode, message: string, field?: string): PokerEnvelope<never> => ({
+  ok: false,
+  error: { code, message, ...(field ? { field } : {}) },
+});
+
+const log = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry));
+
+/** Permission cache: 60 s per user and issue within a warm instance (spec §3.1). */
+const permCache = new Map<string, { at: number; canEdit: boolean; canAdmin: boolean; canBrowse: boolean }>();
+async function permissions(issueId: string, accountId: string) {
+  const key = `${issueId}:${accountId}`;
+  const hit = permCache.get(key);
+  if (hit && Date.now() - hit.at < 60_000) return hit;
+  const p = await jira.myPermissions(issueId, ['EDIT_ISSUES', 'ADMINISTER_PROJECTS', 'BROWSE_PROJECTS']);
+  const value = { at: Date.now(), canEdit: !!p.EDIT_ISSUES, canAdmin: !!p.ADMINISTER_PROJECTS, canBrowse: !!p.BROWSE_PROJECTS };
+  permCache.set(key, value);
+  return value;
+}
+
+type Loaded = {
+  issueId: string;
+  issueKey: string;
+  projectId: string;
+  accountId: string;
+  role: Role;
+  session: Session | null;
+  votes: Vote[];
+  now: string;
+};
+
+/** Loads everything a resolver needs and applies the lazy timer (TP-FR-32). */
+async function load(ctx: Ctx, payload: { issueId?: unknown }): Promise<Loaded | PokerEnvelope<never>> {
+  const accountId = ctx.accountId;
+  const issueId = ctx.extension?.issue?.id ?? (typeof payload?.issueId === 'string' ? payload.issueId : undefined);
+  if (!accountId || issueId === undefined) return fail('VALIDATION', 'Open Task Poker from a work item.');
+  const id = String(issueId);
+  const perms = await permissions(id, accountId);
+  if (!perms.canBrowse) return fail('FORBIDDEN', "You don't have permission to do this.");
+
+  const now = new Date().toISOString();
+  let session = (await store.getSession(id)) ?? null;
+  let votes: Vote[] = session ? currentVotes(session, await store.listVotes(session.id, session.round)) : [];
+  if (session) {
+    const timed = applyTimer(session, votes, SETTINGS, now);
+    if (timed !== session) {
+      await store.putSession(timed);
+      session = timed;
+    }
+  }
+  const role = resolveRole({ accountId, facilitatorId: session?.facilitatorId ?? null, canEdit: perms.canEdit, canAdmin: perms.canAdmin });
+  return {
+    issueId: id,
+    issueKey: ctx.extension?.issue?.key ?? '',
+    projectId: String(ctx.extension?.project?.id ?? ''),
+    accountId,
+    role,
+    session,
+    votes,
+    now,
+  };
+}
+
+const isError = (x: Loaded | PokerEnvelope<never>): x is PokerEnvelope<never> => 'ok' in x;
+
+async function readiness(issueId: string): Promise<ReadinessSummary> {
+  const r = await getReadiness(issueId, 'stored', 'user').catch(() => null);
+  return r ? { score: r.score, band: r.band, bandCapped: r.bandCapped, gapCount: r.gapCount } : null;
+}
+
+async function view(l: Loaded, session: Session | null, votes?: Vote[]): Promise<PokerEnvelope<SessionView>> {
+  const v = votes ?? (session ? currentVotes(session, await store.listVotes(session.id, session.round)) : []);
+  const role = resolveRole({
+    accountId: l.accountId,
+    facilitatorId: session?.facilitatorId ?? null,
+    canEdit: l.role !== 'viewer',
+    canAdmin: l.role === 'admin',
+  });
+  return {
+    ok: true,
+    data: toSessionView({ session, votes: v, accountId: l.accountId, role, issueKey: l.issueKey, readiness: await readiness(l.issueId), now: l.now }),
+  };
+}
+
+function guard(l: Loaded, action: Action): PokerEnvelope<never> | null {
+  const r = authorize(action, l.role, l.session?.state ?? null);
+  return r.ok ? null : fail(r.error.code, r.error.message);
+}
+
+function roundGuard(l: Loaded, round: unknown): PokerEnvelope<never> | null {
+  if (l.session && typeof round === 'number' && round !== l.session.round) return fail('ROUND_MISMATCH', 'This session has changed. Refreshing…');
+  return null;
+}
+
+type Handler = (l: Loaded, payload: Record<string, unknown>) => Promise<PokerEnvelope<unknown>>;
+
+function define(resolver: Resolver, name: string, handler: Handler) {
+  resolver.define(`poker.${name}`, async ({ payload, context }) => {
+    const p = (payload ?? {}) as Record<string, unknown>;
+    try {
+      const l = await load(context as Ctx, p);
+      if (isError(l)) return l;
+      const out = await handler(l, p);
+      log({ action: name, issueId: l.issueId, sessionId: l.session?.id, round: l.session?.round, code: out.ok ? 'OK' : out.error.code });
+      return out;
+    } catch (e) {
+      const status = e instanceof JiraError ? e.status : undefined;
+      log({ action: name, code: status === 429 ? 'RATE_LIMITED' : 'INTERNAL', status });
+      if (status === 429) return fail('RATE_LIMITED', 'Too many requests. Retrying…');
+      if (status === 403 || status === 404) return fail('FORBIDDEN', "You don't have permission to do this.");
+      return fail('INTERNAL', 'Something went wrong. Retry.');
+    }
+  });
+}
+
+export function registerPokerResolvers(resolver: Resolver) {
+  define(resolver, 'getSession', async (l) => view(l, l.session, l.votes));
+
+  define(resolver, 'startSession', async (l, p) => {
+    const denied = guard(l, 'start');
+    if (denied) return denied;
+    if (l.session) return view(l, l.session, l.votes); // idempotent (TP-FR-03)
+    const ids = validateParticipants(p.participantIds, SETTINGS);
+    if (!ids.ok) return fail(ids.error.code, ids.error.message, ids.error.field);
+    const s = newSession({ id: randomUUID(), issueId: l.issueId, projectId: l.projectId, facilitatorId: l.accountId, participantIds: ids.value, now: l.now });
+    await store.putSession(s);
+    return view({ ...l, role: l.role === 'admin' ? 'admin' : 'facilitator' }, s, []);
+  });
+
+  define(resolver, 'castVote', async (l, p) => {
+    const denied = guard(l, 'vote');
+    if (denied) return denied;
+    const s = l.session!;
+    const check = checkVote(s, typeof p.round === 'number' ? p.round : -1, l.now);
+    if (!check.ok) return fail(check.error.code, check.error.message);
+    const params = validateParams(p, SETTINGS);
+    if (!params.ok) return fail(params.error.code, params.error.message, params.error.field);
+    await store.putVote(s.id, { voterId: l.accountId, ...params.value, round: s.round, updatedAt: l.now });
+    const joined = withParticipant(s, l.accountId);
+    if (joined !== s) await store.putSession({ ...joined, updatedAt: l.now });
+    return view(l, joined);
+  });
+
+  define(resolver, 'reveal', async (l, p) => {
+    const denied = guard(l, 'reveal') ?? roundGuard(l, p.round);
+    if (denied) return denied;
+    const r = reveal(l.session!, l.votes, SETTINGS, l.now);
+    if (!r.ok) return fail(r.error.code, r.error.message);
+    if (r.value !== l.session) await store.putSession(r.value);
+    return view(l, r.value, l.votes);
+  });
+
+  const newRound = (action: 'resetRound' | 'revote'): Handler => async (l) => {
+    const denied = guard(l, action);
+    if (denied) return denied;
+    const s = nextRound(l.session!, l.now);
+    await store.putSession(s);
+    await store.deleteVotes(s.id, l.session!.round).catch(() => undefined); // old votes are ignored anyway
+    return view(l, s, []);
+  };
+  define(resolver, 'resetRound', newRound('resetRound'));
+  define(resolver, 'revote', newRound('revote'));
+
+  define(resolver, 'startTimer', async (l, p) => {
+    const denied = guard(l, 'startTimer');
+    if (denied) return denied;
+    const r = startTimer(l.session!, typeof p.seconds === 'number' ? p.seconds : 0, l.now);
+    if (!r.ok) return fail(r.error.code, r.error.message, r.error.field);
+    await store.putSession(r.value);
+    return view(l, r.value, l.votes);
+  });
+
+  define(resolver, 'finalize', async (l, p) => {
+    const denied = guard(l, 'finalize') ?? roundGuard(l, p.round);
+    if (denied) return denied;
+    const params = validateParams(p, SETTINGS);
+    if (!params.ok) return fail(params.error.code, params.error.message, params.error.field);
+    const note = validateNote(p.note);
+    if (!note.ok) return fail(note.error.code, note.error.message, note.error.field);
+    const decision = buildDecision(l.session!, params.value, note.value, l.accountId, l.now);
+    try {
+      // The property is written before the session becomes DECIDED (TP-FR-26).
+      await jira.setProperty('app', l.issueId, DECISION_PROPERTY_KEY, toProperty(decision));
+    } catch {
+      return fail('PROPERTY_WRITE_FAILED', "Couldn't save the decision to the work item. Retry.");
+    }
+    const s = markDecided(l.session!, decision, l.now);
+    await store.putSession(s);
+    return view(l, s, l.votes);
+  });
+
+  define(resolver, 'reopen', async (l) => {
+    const denied = guard(l, 'reopen');
+    if (denied) return denied;
+    const s = reopen(l.session!, l.now);
+    if (s.decision) {
+      await jira.setProperty('app', l.issueId, DECISION_PROPERTY_KEY, toProperty(s.decision, 'voting')).catch(() => undefined);
+    }
+    await store.putSession(s);
+    return view(l, s, []);
+  });
+
+  define(resolver, 'cancel', async (l, p) => {
+    const denied = guard(l, 'cancel');
+    if (denied) return denied;
+    await store.deleteSession(l.issueId);
+    if (p.clearDecision === true) await jira.deleteProperty('app', l.issueId, DECISION_PROPERTY_KEY).catch(() => undefined);
+    return view(l, null, []);
+  });
+}
+
+/** TP-FR-60: remove the session and votes of a deleted issue. */
+export const onIssueDeleted = (issueId: string) => store.deleteSession(issueId);
