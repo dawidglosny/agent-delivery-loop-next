@@ -116,16 +116,20 @@ modules:
         into "Ready for an agent", "Quick wins", "Keep human", "Needs refinement"
         and "Not scored yet", so keep those groups. For a single work item, call
         get-readiness, and get-delegation when the user asks what the team
-        decided. Recommend fixing the listed gaps before delegating. You are
+        decided. When the user or another agent wants to start work on an item
+        the team delegated, call get-agent-brief and return the brief unchanged.
+        Recommend fixing the listed gaps before delegating. You are
         advisory only and never change work items.
       conversationStarters:
         - Which work items in the active sprint can we hand to an agent?
         - What should we fix first before delegating?
         - Is TP-14 ready for an agent?
+        - Give me the agent brief for TP-14
       actions:
         - get-readiness
         - get-delegation
         - list-delegation-candidates
+        - get-agent-brief
 
   action:
     - key: get-readiness
@@ -146,6 +150,19 @@ modules:
       actionVerb: GET
       description: Returns the team's delegation decision for one Jira work item
         (human, agent or hybrid, model tier, budget, iterations and reviewer).
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: The Jira work item key, for example TP-14
+    - key: get-agent-brief
+      name: Get agent brief
+      function: rovo-get-agent-brief
+      actionVerb: GET
+      description: Returns the agent brief for a work item the team delegated in Task
+        Poker - task, criteria, model tier, budget, iterations, reviewer, links, risks
+        and working agreement. Use it as instructions before starting work.
       inputs:
         issueKey:
           title: Work item key
@@ -178,6 +195,7 @@ modules:
         - get-readiness
         - get-delegation
         - list-delegation-candidates
+        - get-agent-brief
 
   function:
     - key: resolver
@@ -197,6 +215,8 @@ modules:
       handler: index.rovoGetDelegation
     - key: rovo-list-candidates
       handler: index.rovoListCandidates
+    - key: rovo-get-agent-brief
+      handler: index.rovoGetAgentBrief
 
 resources:
   - key: ai-fit-ui

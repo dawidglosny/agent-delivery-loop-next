@@ -4,6 +4,7 @@ import type { StoredResult } from '../aifit/engine/types';
 import { DECISION_PROPERTY_KEY, type DecisionProperty } from '../poker/domain/property';
 import { getReadiness } from '../shared/readiness';
 import { jira, JiraError } from '../infra/jira';
+import { briefFor } from '../brief/service';
 import { candidatesText, decisionText, readinessText, type Candidate } from './format';
 
 const KEY = /^[A-Z][A-Z0-9_]{0,9}-\d{1,9}$/;
@@ -85,5 +86,17 @@ export async function rovoListCandidates(payload: { projectKey?: unknown; sprint
     return candidatesText(project, scope, items);
   } catch (e) {
     return errorText(e, `project ${project}`);
+  }
+}
+
+export async function rovoGetAgentBrief(payload: { issueKey?: unknown }) {
+  const key = normKey(payload?.issueKey);
+  if (!KEY.test(key)) return 'Give me a work item key such as TP-14.';
+  try {
+    const b = await briefFor(key, 'user');
+    log({ fn: 'rovoGetAgentBrief', code: b.ok ? 'OK' : b.reason });
+    return b.ok ? b.text : `${key}: ${b.message}`;
+  } catch (e) {
+    return errorText(e, key);
   }
 }

@@ -6,6 +6,7 @@ import { onIssueEvent as aifitOnIssueEvent } from './aifit/jobs';
 import { onIssueDeleted, registerPokerResolvers } from './poker/resolvers';
 import { registerProjectResolvers } from './project/resolvers';
 import { registerAdminResolvers } from './admin/resolvers';
+import { registerBriefResolvers } from './brief/resolvers';
 import { DECISION_PROPERTY_KEY, statusLozenge, type DecisionProperty } from './poker/domain/property';
 import * as pokerStore from './poker/store';
 import { statusFor } from './aifit/copy';
@@ -18,6 +19,7 @@ registerAifitResolvers(resolverDef);
 registerPokerResolvers(resolverDef);
 registerProjectResolvers(resolverDef);
 registerAdminResolvers(resolverDef);
+registerBriefResolvers(resolverDef);
 export const resolver = resolverDef.getDefinitions();
 
 type DynamicPropsPayload = { extension?: { issue?: { id?: string | number } } };
@@ -72,4 +74,4 @@ export const onIssueEvent = async (event: { eventType?: string; issue?: { id?: s
   await aifitOnIssueEvent(event);
 };
 
-export { rovoGetReadiness, rovoGetDelegation, rovoListCandidates } from './rovo/actions';
+export { rovoGetReadiness, rovoGetDelegation, rovoListCandidates, rovoGetAgentBrief } from './rovo/actions';

@@ -34,6 +34,7 @@ import {
 import type { SessionView } from '../../poker/domain/view';
 import type { PokerEnvelope } from '../../poker/resolvers';
 import { suggestionFromReadiness } from '../../shared/suggestion';
+import { AgentBrief } from './AgentBrief';
 
 type Params = { option: Option | null; modelTier: ModelTier; tokenBudget: number; iterationLimit: number; reviewer: Reviewer };
 
@@ -513,6 +514,7 @@ export const PokerSession = () => {
       ) : (
         <Text>Decided.</Text>
       )}
+      {d && d.option !== 'human' && <AgentBrief />}
       {Notice}
       {canFacilitate && (
         <Inline space="space.100">

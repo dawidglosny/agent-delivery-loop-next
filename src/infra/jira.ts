@@ -63,6 +63,9 @@ export const jira = {
   setDescription: (as: As, issueIdOrKey: string, description: unknown) =>
     call<void>(as, route`/rest/api/3/issue/${issueIdOrKey}`, { method: 'PUT', body: { fields: { description } } }),
 
+  addComment: (as: As, issueIdOrKey: string, body: unknown) =>
+    call<{ id: string }>(as, route`/rest/api/3/issue/${issueIdOrKey}/comment`, { method: 'POST', body: { body } }),
+
   addRemoteLink: (as: As, issueIdOrKey: string, url: string, title: string) =>
     call<{ id: number }>(as, route`/rest/api/3/issue/${issueIdOrKey}/remotelink`, {
       method: 'POST',
