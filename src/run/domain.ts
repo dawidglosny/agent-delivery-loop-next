@@ -28,7 +28,30 @@ export type Run = {
   openQuestions: string;
   recordedBy: string;
   recordedAt: string;
+  /**
+   * Optional (added in slice 9): which tool's result file the form was filled from. Client-supplied
+   * provenance, not verification. Old runs have none and read as before.
+   */
+  source?: RunSource;
 };
+
+/** Written as kind 'delegate-relay', version 1; read leniently so another kind still shows. */
+export type RunSource = { kind: string; version: number; tool: string };
+const TOOL = /^[a-z0-9-]{1,30}$/;
+
+/** The only source a person can record today. Anything else is dropped, never stored. */
+export function parseSource(v: unknown): RunSource | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  if (o.kind !== 'delegate-relay' || o.version !== 1 || typeof o.tool !== 'string' || !TOOL.test(o.tool)) return undefined;
+  return { kind: 'delegate-relay', version: 1, tool: o.tool };
+}
+
+export function sourceText(s: RunSource | undefined): string | null {
+  if (!s) return null;
+  if (s.kind === 'delegate-relay') return `Pasted from a delegate-relay v${s.version} result (${s.tool}).`;
+  return "Pasted from another tool's result.";
+}
 
 /** Public contract `next.adl.runs`. latestStatus is duplicated for the nextAdlRunStatus JQL alias. */
 export type RunsProperty = { schemaVersion: 1; latestStatus: string | null; runs: Run[] };
@@ -188,6 +211,8 @@ export function validateRun(input: unknown, ctx: RunContext): RunOutcome<{ run: 
     recordedBy: ctx.recordedBy,
     recordedAt: ctx.recordedAt,
   };
+  const source = parseSource(o.source);
+  if (source) run.source = source;
   if (!run.summary) return invalid('Add a summary of what the agent reported.', 'summary');
 
   // Byte budget (multi-byte text can pass the character caps and still be large).
@@ -228,6 +253,12 @@ export type ReadRuns = { ok: true; runs: Run[] } | { ok: false };
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
+function readSource(v: unknown): { source?: RunSource } {
+  if (!v || typeof v !== 'object') return {};
+  const o = v as Record<string, unknown>;
+  return { source: { kind: str(o.kind) || 'other', version: typeof o.version === 'number' ? o.version : 0, tool: str(o.tool).slice(0, 30) } };
+}
+
 /**
  * Reads the stored property. Missing → no runs. A newer schema or an unreadable value → not ok,
  * so the caller disables recording instead of overwriting data it does not understand.
@@ -260,6 +291,7 @@ export function readRuns(raw: unknown): ReadRuns {
       openQuestions: str(o.openQuestions),
       recordedBy: str(o.recordedBy),
       recordedAt: str(o.recordedAt),
+      ...readSource(o.source),
     });
   }
   return { ok: true, runs };
@@ -310,6 +342,8 @@ export type RunView = {
   openQuestions: string | null;
   recordedBy: string;
   recordedAt: string;
+  /** Provenance only: "Pasted from a delegate-relay v1 result (codex)." */
+  sourceText: string | null;
 };
 
 export const statusLabel = (s: string) => STATUS_LABEL[s as RunStatus] ?? 'Unknown status';
@@ -332,6 +366,7 @@ export function toRunView(r: Run): RunView {
     openQuestions: r.openQuestions || null,
     recordedBy: r.recordedBy,
     recordedAt: r.recordedAt,
+    sourceText: sourceText(r.source),
   };
 }
 

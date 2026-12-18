@@ -24,10 +24,10 @@ import {
 import { invoke } from '@forge/bridge';
 import type { AgentRunView } from '../../run/resolvers';
 import type { ReviewState, Verdict } from '../../review/domain';
-import { GATE_LABEL, RUN_STATUSES, STATUS_LABEL, type GateResult, type RunDraft, type RunStatus, type RunView } from '../../run/domain';
+import { GATE_LABEL, RUN_STATUSES, STATUS_LABEL, type GateResult, type RunDraft, type RunSource, type RunStatus, type RunView } from '../../run/domain';
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string; field?: string } };
-type Parsed = { draft: RunDraft; droppedGates: string[]; found: boolean };
+type Parsed = { draft: RunDraft; droppedGates: string[]; found: boolean; notes: string[]; source: RunSource | null };
 
 const STATUS_OPTIONS = RUN_STATUSES.map((s) => ({ label: STATUS_LABEL[s], value: s }));
 const GATE_OPTIONS = (['pass', 'fail', 'not-run', 'not-reported'] as GateResult[]).map((g) => ({ label: GATE_LABEL[g], value: g }));
@@ -57,6 +57,11 @@ const RunCard = ({ r, children }: { r: RunView; children?: React.ReactNode }) =>
       </Text>
       <User accountId={r.recordedBy} />
     </Inline>
+    {r.sourceText && (
+      <Text size="small" color="color.text.subtle">
+        {r.sourceText}
+      </Text>
+    )}
     <Text>{r.summary}</Text>
     {r.gates.length > 0 && (
       <Stack space="space.025">
@@ -221,6 +226,9 @@ const RecordModal = ({ view, onClose, onSaved }: { view: Extract<AgentRunView, {
   const [dropped, setDropped] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [notes, setNotes] = useState<string[]>([]);
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  const [source, setSource] = useState<RunSource | null>(null);
   const [busy, setBusy] = useState(false);
   const [id] = useState(newId);
   const L = view.limits;
@@ -229,16 +237,22 @@ const RecordModal = ({ view, onClose, onSaved }: { view: Extract<AgentRunView, {
     setBusy(true);
     setError(null);
     try {
+      setInfo(null);
+      setNotes([]);
+      setDropped([]);
+      setPasteError(null);
       const r = (await invoke('run.parse', { text: paste })) as Envelope<Parsed>;
-      if (!r.ok) setError(r.error.message);
-      else if (!r.data.found) setInfo('No report fields found. Paste the "Report back" section, or fill in the form.');
+      if (!r.ok) setPasteError(`${r.error.message} The form below is unchanged.`);
+      else if (!r.data.found) setInfo('No report fields found. Paste the "Report back" section or result.json, or fill in the form.');
       else {
         setDraft(r.data.draft);
         setDropped(r.data.droppedGates);
+        setNotes(r.data.notes);
+        setSource(r.data.source);
         setInfo('Filled from the report. Check every field before saving.');
       }
     } catch {
-      setError("Couldn't read the report. Fill in the form instead.");
+      setPasteError("Couldn't read the report. Fill in the form instead.");
     } finally {
       setBusy(false);
     }
@@ -249,7 +263,7 @@ const RecordModal = ({ view, onClose, onSaved }: { view: Extract<AgentRunView, {
     setError(null);
     try {
       const run = { ...draft, gates: draft.gates.map((g) => ({ name: g.name, result: g.result, evidence: g.evidence })) };
-      const r = (await invoke('run.record', { id, run })) as Envelope<AgentRunView>;
+      const r = (await invoke('run.record', { id, run: source ? { ...run, source } : run })) as Envelope<AgentRunView>;
       if (r.ok) onSaved(r.data);
       else setError(r.error.message);
     } catch {
@@ -272,16 +286,26 @@ const RecordModal = ({ view, onClose, onSaved }: { view: Extract<AgentRunView, {
           <Text>{view.selfReport}</Text>
           <Stack space="space.050">
             <Label labelFor="run-paste">Paste report (optional)</Label>
-            <TextArea id="run-paste" value={paste} onChange={(e) => setPaste(String(e.target.value ?? ''))} placeholder="The agent's Report back section" />
+            <TextArea id="run-paste" value={paste} onChange={(e) => setPaste(String(e.target.value ?? ''))} placeholder="The agent's Report back section, or a delegate-relay result.json" />
             <Inline>
               <Button onClick={() => void fill()} isDisabled={busy || !paste.trim()}>
                 Fill from report
               </Button>
             </Inline>
           </Stack>
+          {pasteError && (
+            <SectionMessage appearance="error">
+              <Text>{pasteError}</Text>
+            </SectionMessage>
+          )}
           {info && (
             <SectionMessage appearance="information">
-              <Text>{info}</Text>
+              <Stack space="space.050">
+                <Text>{info}</Text>
+                {notes.map((n) => (
+                  <Text key={n}>{n}</Text>
+                ))}
+              </Stack>
             </SectionMessage>
           )}
           {dropped.length > 0 && (

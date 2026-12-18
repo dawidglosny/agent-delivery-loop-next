@@ -11,13 +11,13 @@ import {
   MAX_QUESTIONS,
   MAX_SUMMARY,
   NO_RUNS,
-  parseReport,
   runsView,
   SELF_REPORT,
   validateRun,
   type RunDraft,
   type RunsView,
 } from './domain';
+import { parsePasted } from './relay';
 import { loadDecision, loadRuns, saveRun } from './service';
 import { AI_REVIEW_NOTE, latestRun, MAX_NOTE, reviewBlocker, reviewState, type ReviewState } from '../review/domain';
 import { loadReviews } from '../review/service';
@@ -134,18 +134,23 @@ export function registerRunResolvers(resolver: Resolver) {
     }
   });
 
-  /** Fills the form from pasted "Report back" text. Nothing is stored or logged. */
+  /** Fills the form from pasted "Report back" text or a delegate-relay result.json. Nothing is stored or logged. */
   resolver.define('run.parse', async ({ payload, context }) => {
     const id = issueIdOf(context as Ctx);
-    const text = typeof (payload as { text?: unknown })?.text === 'string' ? (payload as { text: string }).text.slice(0, 20_000) : '';
+    const text = (payload as { text?: unknown })?.text;
     if (!id) return fail('VALIDATION', 'Open the run results from a work item.');
     try {
       const decision = await loadDecision(id);
       const settings = await loadSettings();
       const lane = decision?.lane ? settings.lanes.find((l) => l.key === decision.lane) : undefined;
-      const r = parseReport(text, lane?.gates ?? []);
-      log({ fn: 'run.parse', code: r.found ? 'OK' : 'NOTHING_FOUND' });
-      return { ok: true as const, data: r satisfies { draft: RunDraft; droppedGates: string[]; found: boolean } };
+      const r = parsePasted(text, lane?.gates ?? []);
+      if (!r.ok) {
+        log({ fn: 'run.parse', code: r.code });
+        return fail('VALIDATION', r.message);
+      }
+      log({ fn: 'run.parse', code: r.found ? 'OK' : 'NOTHING_FOUND', relay: r.source !== null });
+      const { draft, droppedGates, found, notes, source } = r;
+      return { ok: true as const, data: { draft, droppedGates, found, notes, source } };
     } catch (e) {
       log({ fn: 'run.parse', code: 'ERROR', status: statusOf(e) });
       return fail('INTERNAL', "Couldn't read the report. Fill in the form instead.");
