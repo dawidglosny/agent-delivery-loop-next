@@ -4,9 +4,9 @@ import type { Band, StoredResult } from '../aifit/engine/types';
 import type { DecisionProperty } from '../poker/domain/property';
 import type { ModelTier, Option, Reviewer } from '../poker/domain/types';
 
-export const OUTCOME_PROPERTY_KEY = 'adl.outcome';
+export const OUTCOME_PROPERTY_KEY = 'next.adl.outcome';
 
-/** Public contract `adl.outcome`, written by the app on status changes. */
+/** Public contract `next.adl.outcome`, written by the app on status changes. */
 export type Outcome = {
   schemaVersion: 1;
   /** Decision this outcome belongs to; a new decision starts a new outcome. */

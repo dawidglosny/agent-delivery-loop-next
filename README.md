@@ -1,4 +1,6 @@
-# Agent Delivery Loop
+# Agent Delivery Loop — Next
+
+> Working copy for the post-Codegeist roadmap ([docs/ROADMAP.md](docs/ROADMAP.md)): lanes, routing from outcomes, agent run results. It is a separate Forge app (titles end in "(Next)", issue properties start with `next.`, JQL aliases with `next…`), so it can run next to the Codegeist version on the same site for comparison. The Codegeist version lives at https://github.com/dawidglosny/agent-delivery-loop.
 
 A Forge app for Jira Cloud that helps a software team decide **which work items to hand to an AI coding agent, how, and who reviews the result**. Built for Codegeist 2026 (Apps for Software Teams).
 
@@ -61,7 +63,7 @@ tpDecision = "agent" AND tpReviewer = "human"
 
 - **Deterministic scoring.** The AI-Fit engine (`src/aifit/engine`) is pure TypeScript with no Forge imports: it parses the description (ADF), extracts features and applies a weighted rubric — C1 Acceptance criteria, C2 Scope and size, C3 Context and links, C4 Dependencies, C5 Risk and sensitivity. Risk domains (payments, auth, personal data, migrations…) cap the band. The same input always gives the same score, and every point is explained in the panel.
 - **Event-driven re-scoring.** A trigger on work item and issue link events plans jobs (only relevant field changes count; status changes re-score dependents) and pushes them to a Forge async queue. The consumer retries 429/5xx with exponential backoff.
-- **Searchable results.** Scores and decisions are stored as work item entity properties and indexed with JQL aliases (`aiFitScore`, `aiFitBand`, `tpDecision`, `tpReviewer`, …).
+- **Searchable results.** Scores and decisions are stored as work item entity properties and indexed with JQL aliases (`nextAiFitScore`, `nextAiFitBand`, `nextTpDecision`, `nextTpReviewer`, …).
 - **Blind voting.** Votes are stored per round in Forge storage. Until reveal, the server never returns other people's vote values. The decision property is written before the session is marked decided.
 - **Permissions.** Reads and writes on behalf of the user use `asUser()`, so the app never shows or changes what the user cannot. Editing is limited to users with Edit permission; settings to Jira admins.
 - **Runs on Atlassian.** No external egress; all data stays in Jira and Forge storage.

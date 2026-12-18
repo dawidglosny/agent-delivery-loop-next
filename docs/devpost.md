@@ -16,7 +16,7 @@ Teams now hand real work to AI coding agents, but the handoff is guesswork. A va
 
 **AI-Fit** scores every work item from 0 to 100 on how ready it is for an AI agent, using five explainable criteria: acceptance criteria, scope and size, context and links, dependencies, and risk. It lists the gaps with a projected score, and fixes the two most common ones in one click: it appends a Given/When/Then acceptance-criteria section to the description, or links the design. Risky domains (payments, auth, personal data, migrations) cap the band, so a well-written payments ticket is still flagged for a human. The score updates by itself whenever the work item changes.
 
-**Task Poker** turns the decision into a quick team ritual. Everyone votes blind on *human, agent or hybrid*, plus model tier, token budget, iteration limit and — the part teams forget — who reviews the result. After the reveal the team sees the distribution next to the AI-Fit suggestion and finalizes. The decision is saved on the work item and is searchable with JQL (`tpDecision = "agent" AND tpReviewer = "human"`).
+**Task Poker** turns the decision into a quick team ritual. Everyone votes blind on *human, agent or hybrid*, plus model tier, token budget, iteration limit and — the part teams forget — who reviews the result. After the reveal the team sees the distribution next to the AI-Fit suggestion and finalizes. The decision is saved on the work item and is searchable with JQL (`nextTpDecision = "agent" AND tpReviewer = "human"`).
 
 **Delegation board** is a project page that groups all open work into *Ready for an agent*, *Quick wins* (one fix away), *Keep human*, *Needs refinement* and *Not scored yet*, so sprint planning starts from a delegation plan rather than a flat backlog.
 
@@ -27,7 +27,7 @@ Teams now hand real work to AI coding agents, but the handoff is guesswork. A va
 - **Forge, Runs on Atlassian.** UI Kit for all four surfaces, no external egress; data stays in Jira and Forge storage.
 - **A pure, deterministic scoring engine.** The engine has no Forge imports: ADF → features → weighted rubric → result. That made it testable with golden fixtures (148 unit tests in total, coverage enforced at 95% for the engine) and means the same ticket always gets the same, fully explained score.
 - **Event-driven re-scoring.** A Jira trigger plans jobs only for relevant field changes (and re-scores dependents when a blocker changes status), pushes them to a Forge async queue, and the consumer retries 429/5xx with exponential backoff.
-- **Searchable results.** Scores and decisions are Jira entity properties indexed with JQL aliases (`aiFitScore`, `aiFitBand`, `tpDecision`, `tpReviewer`…).
+- **Searchable results.** Scores and decisions are Jira entity properties indexed with JQL aliases (`nextAiFitScore`, `nextAiFitBand`, `nextTpDecision`, `nextTpReviewer`…).
 - **Fair blind voting.** Votes are stored per round in Forge KVS, and the server never returns other people's vote values before the reveal. The decision is written to the work item before the session is marked decided, so the two never disagree.
 - **Least privilege.** Everything that reads or changes a work item runs `asUser()`, editing requires Edit permission, and settings require Jira admin.
 - **Rovo-ready.** The app ships a *Delegation advisor* Rovo agent and the same three actions as Rovo MCP tools.

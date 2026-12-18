@@ -1,5 +1,4 @@
 app:
-  id: ari:cloud:ecosystem::app/6cfe1a8d-0564-4b4d-8a68-a67289794fe7
   runtime:
     name: nodejs22.x
   rovo:
@@ -18,7 +17,7 @@ modules:
       render: native
       resolver:
         function: resolver
-      title: AI-Fit
+      title: AI-Fit (Next)
       label: AI-Fit
       description: Work item readiness for AI agents
       dynamicProperties:
@@ -28,7 +27,7 @@ modules:
       render: native
       resolver:
         function: resolver
-      title: Task Poker
+      title: Task Poker (Next)
       label: Task Poker
       description: Decide how this work gets delivered
       dynamicProperties:
@@ -40,7 +39,7 @@ modules:
       render: native
       resolver:
         function: resolver
-      title: Delegation board
+      title: Delegation board (Next)
 
   jira:adminPage:
     - key: app-admin
@@ -48,42 +47,42 @@ modules:
       render: native
       resolver:
         function: resolver
-      title: AI-Fit settings
+      title: AI-Fit settings (Next)
 
   jira:entityProperty:
     - key: ai-fit-result-index
       entityType: issue
-      propertyKey: aifit.result
+      propertyKey: next.aifit.result
       values:
-        - { path: score, type: number, searchAlias: aiFitScore }
-        - { path: band, type: string, searchAlias: aiFitBand }
-        - { path: gapCount, type: number, searchAlias: aiFitGaps }
-        - { path: projectedScore, type: number, searchAlias: aiFitProjected }
-        - { path: rubricVersion, type: number, searchAlias: aiFitRubric }
-        - { path: scoredAt, type: date, searchAlias: aiFitScoredAt }
+        - { path: score, type: number, searchAlias: nextAiFitScore }
+        - { path: band, type: string, searchAlias: nextAiFitBand }
+        - { path: gapCount, type: number, searchAlias: nextAiFitGaps }
+        - { path: projectedScore, type: number, searchAlias: nextAiFitProjected }
+        - { path: rubricVersion, type: number, searchAlias: nextAiFitRubric }
+        - { path: scoredAt, type: date, searchAlias: nextAiFitScoredAt }
     - key: task-poker-decision-index
       entityType: issue
-      propertyKey: taskpoker.decision
+      propertyKey: next.taskpoker.decision
       values:
-        - { path: status, type: string, searchAlias: tpStatus }
-        - { path: option, type: string, searchAlias: tpDecision }
-        - { path: modelTier, type: string, searchAlias: tpModelTier }
-        - { path: tokenBudget, type: number, searchAlias: tpTokenBudget }
-        - { path: iterationLimit, type: number, searchAlias: tpIterationLimit }
-        - { path: reviewer, type: string, searchAlias: tpReviewer }
-        - { path: storyPoints, type: number, searchAlias: tpStoryPoints }
-        - { path: consensusPct, type: number, searchAlias: tpConsensus }
-        - { path: decidedAt, type: date, searchAlias: tpDecidedAt }
+        - { path: status, type: string, searchAlias: nextTpStatus }
+        - { path: option, type: string, searchAlias: nextTpDecision }
+        - { path: modelTier, type: string, searchAlias: nextTpModelTier }
+        - { path: tokenBudget, type: number, searchAlias: nextTpTokenBudget }
+        - { path: iterationLimit, type: number, searchAlias: nextTpIterationLimit }
+        - { path: reviewer, type: string, searchAlias: nextTpReviewer }
+        - { path: storyPoints, type: number, searchAlias: nextTpStoryPoints }
+        - { path: consensusPct, type: number, searchAlias: nextTpConsensus }
+        - { path: decidedAt, type: date, searchAlias: nextTpDecidedAt }
     - key: delivery-outcome-index
       entityType: issue
-      propertyKey: adl.outcome
+      propertyKey: next.adl.outcome
       values:
-        - { path: option, type: string, searchAlias: adlOption }
-        - { path: state, type: string, searchAlias: adlState }
-        - { path: doneCount, type: number, searchAlias: adlDelivered }
-        - { path: reworkCount, type: number, searchAlias: adlRework }
-        - { path: aiFitScore, type: number, searchAlias: adlAiFitAtStart }
-        - { path: firstDoneAt, type: date, searchAlias: adlFirstDoneAt }
+        - { path: option, type: string, searchAlias: nextAdlOption }
+        - { path: state, type: string, searchAlias: nextAdlState }
+        - { path: doneCount, type: number, searchAlias: nextAdlDelivered }
+        - { path: reworkCount, type: number, searchAlias: nextAdlRework }
+        - { path: aiFitScore, type: number, searchAlias: nextAdlAiFitAtStart }
+        - { path: firstDoneAt, type: date, searchAlias: nextAdlFirstDoneAt }
 
   trigger:
     - key: issue-events
@@ -104,7 +103,7 @@ modules:
 
   rovo:agent:
     - key: delegation-advisor
-      name: Delegation advisor
+      name: Delegation advisor (Next)
       description: Tells your team which Jira work items are ready to hand to an AI
         agent and what to fix first.
       prompt: >
@@ -191,7 +190,7 @@ modules:
 
   rovo:mcp:
     - key: delegation-mcp
-      name: Agent Delivery Loop
+      name: Agent Delivery Loop (Next)
       tools:
         - get-readiness
         - get-delegation

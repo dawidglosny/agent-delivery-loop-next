@@ -12,10 +12,10 @@ The app runs entirely on Atlassian's Forge platform ("Runs on Atlassian"). It ha
 
 | Data | Where | Why |
 |---|---|---|
-| AI-Fit score, criteria results and gap list for each work item | Jira issue property `aifit.result` | To show readiness in the panel, the board and JQL |
+| AI-Fit score, criteria results and gap list for each work item | Jira issue property `next.aifit.result` | To show readiness in the panel, the board and JQL |
 | Task Poker sessions: state, round, facilitator and participant **Atlassian account IDs** | Forge storage | To run a voting session |
 | Task Poker votes: voter **Atlassian account ID**, chosen option and parameters | Forge storage | To count and reveal votes |
-| Task Poker decision: option, parameters, consensus, note, **account ID of the person who finalised it**, timestamp | Jira issue property `taskpoker.decision` | To record the team's decision on the work item |
+| Task Poker decision: option, parameters, consensus, note, **account ID of the person who finalised it**, timestamp | Jira issue property `next.taskpoker.decision` | To record the team's decision on the work item |
 | App settings (thresholds, weights, field choices) | Forge storage | To configure scoring |
 
 The app does **not** store names, email addresses or avatars. Atlassian renders those from the account ID. The app reads work item text (summary, description, labels and links) only to compute the score. It does not copy that text into storage or write it to logs.

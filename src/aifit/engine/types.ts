@@ -99,7 +99,7 @@ export type CriterionResult = {
   domains?: RiskDomain[];
 };
 
-/** The engine output. Stored as the `aifit.result` issue property (plus scoredAt). */
+/** The engine output. Stored as the `next.aifit.result` issue property (plus scoredAt). */
 export type ScoreResult = {
   schemaVersion: 1;
   rubricVersion: number;

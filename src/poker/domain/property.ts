@@ -1,6 +1,6 @@
 import type { Decision, ModelTier, Option, Reviewer } from './types';
 
-/** Public contract `taskpoker.decision` (Task Poker §8.4 + reviewer, IA-FR-04). */
+/** Public contract `next.taskpoker.decision` (Task Poker §8.4 + reviewer, IA-FR-04). */
 export type DecisionProperty = {
   schemaVersion: 1;
   status: 'decided' | 'voting';
@@ -19,7 +19,7 @@ export type DecisionProperty = {
   note: string;
 };
 
-export const DECISION_PROPERTY_KEY = 'taskpoker.decision';
+export const DECISION_PROPERTY_KEY = 'next.taskpoker.decision';
 
 export function toProperty(d: Decision, status: 'decided' | 'voting' = 'decided'): DecisionProperty {
   const human = d.option === 'human';

@@ -2,7 +2,7 @@
 import { extractAdf, plainText } from './engine/adf';
 import type { AdfNode, IssueInputs, IssueLinkInput, Settings, StatusCategory, StoredResult } from './engine/types';
 
-export const RESULT_PROPERTY_KEY = 'aifit.result';
+export const RESULT_PROPERTY_KEY = 'next.aifit.result';
 
 type JiraStatus = { statusCategory?: { key?: string } };
 type JiraLinkedIssue = { key: string; fields?: { status?: JiraStatus } };
@@ -100,7 +100,7 @@ export function toIssueInputs(
   };
 }
 
-/** The stored result from `?properties=aifit.result`, when it looks like one. */
+/** The stored result from `?properties=next.aifit.result`, when it looks like one. */
 export function storedResult(issue: JiraIssue): StoredResult | null {
   const value = issue.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined;
   return value && typeof value === 'object' && typeof value.score === 'number' ? value : null;

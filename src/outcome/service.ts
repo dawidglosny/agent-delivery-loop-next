@@ -1,4 +1,4 @@
-// Reads and writes the `adl.outcome` property (delivery outcome of delegated work).
+// Reads and writes the `next.adl.outcome` property (delivery outcome of delegated work).
 import { RESULT_PROPERTY_KEY } from '../aifit/inputs';
 import type { StoredResult } from '../aifit/engine/types';
 import { DECISION_PROPERTY_KEY, type DecisionProperty } from '../poker/domain/property';
@@ -37,7 +37,7 @@ const STATS_LIMIT = 100;
 export async function projectDeliveryStats(projectKey: string): Promise<DeliveryStats & { truncated: boolean }> {
   const issues = await jira.search<{ properties?: Record<string, unknown> }>(
     'user',
-    `project = "${projectKey}" AND adlDelivered > 0 ORDER BY updated DESC`,
+    `project = "${projectKey}" AND nextAdlDelivered > 0 ORDER BY updated DESC`,
     ['summary'],
     [OUTCOME_PROPERTY_KEY],
     STATS_LIMIT,

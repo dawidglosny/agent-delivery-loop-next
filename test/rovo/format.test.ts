@@ -78,7 +78,7 @@ describe('project rows', () => {
       id: '10015',
       key: 'TP-14',
       fields: { summary: 'Registration', issuetype: { name: 'Story' }, status: { name: 'To Do' } },
-      properties: { 'aifit.result': tp14, 'taskpoker.decision': decision() },
+      properties: { 'next.aifit.result': tp14, 'next.taskpoker.decision': decision() },
     });
     expect(row).toMatchObject({ score: 72, band: 'hybrid', gapCount: 2, projectedScore: 95, group: 'ready', decision: { option: 'agent' } });
     expect(toRow({ id: '1', key: 'TP-1' })).toMatchObject({ score: null, group: 'unscored', summary: '' });

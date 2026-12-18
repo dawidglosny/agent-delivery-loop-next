@@ -287,7 +287,7 @@ const App = () => {
         </Text>
       )}
       <Text size="small" color="color.text.subtle">
-        {`Bands: ${BAND_LABEL.agent} ≥ 80 · ${BAND_LABEL.hybrid} 60–79 · ${BAND_LABEL.human} < 60. Search in JQL with aiFitScore, aiFitBand, tpDecision, tpReviewer, adlDelivered and adlRework.`}
+        {`Bands: ${BAND_LABEL.agent} ≥ 80 · ${BAND_LABEL.hybrid} 60–79 · ${BAND_LABEL.human} < 60. Search in JQL with nextAiFitScore, nextAiFitBand, nextTpDecision, nextTpReviewer, nextAdlDelivered and nextAdlRework.`}
       </Text>
     </Stack>
   );

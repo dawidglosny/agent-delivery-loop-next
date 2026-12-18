@@ -38,7 +38,7 @@ const jiraIssue: JiraIssue = {
       { id: '3', type: { name: 'Blocks' } },
     ],
   },
-  properties: { 'aifit.result': { score: 72 } },
+  properties: { 'next.aifit.result': { score: 72 } },
 };
 
 describe('Jira payload mapping', () => {
@@ -82,7 +82,7 @@ describe('Jira payload mapping', () => {
 
   it('reads the stored result only when it looks valid', () => {
     expect(storedResult(jiraIssue)?.score).toBe(72);
-    expect(storedResult({ ...jiraIssue, properties: { 'aifit.result': { foo: 1 } } })).toBeNull();
+    expect(storedResult({ ...jiraIssue, properties: { 'next.aifit.result': { foo: 1 } } })).toBeNull();
     expect(storedResult({ ...jiraIssue, properties: undefined })).toBeNull();
   });
 });

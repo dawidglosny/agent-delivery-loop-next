@@ -1,0 +1,40 @@
+# Roadmap
+
+Agent Delivery Loop today is the MVP of a bigger idea: **shared delegation governance on the board the team already plans on.** Agents run wherever they run — a developer's terminal, CI, a cloud sandbox. What teams are missing is not another local runner, but one place where PMs, leads, QA and engineers agree which work is ready, how it should be delegated, who signs off, and whether it actually paid off.
+
+## Where we are: the MVP loop (Codegeist 2026)
+
+The full loop works end to end inside Jira, with no external egress. Every action a person takes runs with their own Jira permissions, and one-click demo data (label `demo-adl`) lets anyone verify it on a clean site.
+
+1. **Score** — AI-Fit rates every work item 0–100 on how ready it is for an agent, explains each gap, caps high-risk domains (payments, auth, personal data, migrations) and fixes common gaps in one click. Empty items show an empty state instead of a misleading score.
+2. **Decide** — Task Poker: the team votes blind on human, agent or hybrid, with model tier, budget, iteration limit and reviewer. Human work gets a normal story-point estimate.
+3. **Hand off** — the agent brief turns the decision into a self-contained task (goal, acceptance criteria, constraints, reviewer) that can be copied or added to the work item. It also ships as a Rovo action and Rovo MCP tool.
+4. **Track** — delivery outcomes (delivered, reopened, reworked) are recorded per item and shown on the Delegation board as first-time-right rates by option and AI-Fit band. Decisions and outcomes are JQL-searchable (`nextTpDecision`, `nextTpReviewer`, `nextTpStoryPoints`, `nextAdlDelivered`, `nextAdlRework`…).
+
+## Next: lanes with guardrails
+
+Today "agent" is a single option. Real teams split work by risk and specialty, while keeping Jira as the policy layer.
+
+- **Lanes with fail-closed rules.** Admins define named lanes — `feature`, `tests`, `ui`, `docs` — each bound to an implementer profile (Claude Code, Codex, Cursor, Copilot, Rovo Dev…) with model and mode settings and verification gates. Risk-capped items cannot be routed to an autonomous lane without an explicit human reviewer. The lane is searchable as `adlLane`.
+- **Lane-aware briefs.** Briefs embed the lane's gates, scope boundaries and expected report format, so the agent needs no chat history.
+- **Evidence-based routing.** The orchestrators we looked at leave routing to the user. We combine AI-Fit bands with recorded outcomes to suggest a lane with its track record: *"tests lane: 4 delivered, 0% rework."*
+
+## Then: closed-loop reporting and review gates
+
+- **Structured run results.** Agents or orchestrators report a typed result — status (`completed`, `failed`, `timeout`, `stalled`), summary, touched files, pull request — into an *Agent run* view next to the decision.
+- **Review sign-off as a first-class step.** Tie pull requests to the decision and record the reviewer's approval, so rework is measured explicitly instead of inferred from reopened statuses.
+- **The board as a state machine.** Columns that mirror agent work — *Ready for agent → Dispatched → In review → Landed / Rework* — with swimlanes per lane.
+
+## Later: orchestrator integrations, calibration and scale
+
+- **Pull-based MCP / Rovo tools.** Fetch the next ready item for a lane, pull its brief and report the run result, without giving agents repository credentials or merge rights through Jira.
+- **AI-Fit calibration.** Compare readiness scores at decision time (already stored as `nextAdlAiFitAtStart`) with outcomes, to tune thresholds and catch false positives.
+- **Team analytics and opt-in drafting.** Cost, rework and first-time-right by lane, model tier and AI-Fit band; optional, admin-gated AI drafting of acceptance criteria and briefs.
+- **Marketplace listing.**
+
+## Principles we keep
+
+- **Jira decides, agents execute.** The app never runs code or holds repository credentials.
+- **Humans land the work.** The reviewer, not the agent, owns the merge and the sign-off.
+- **Explainable over clever.** Every score, cap and route shows why.
+- **Data stays in Jira.** Entity properties and Forge storage, no external services unless the team opts in.
