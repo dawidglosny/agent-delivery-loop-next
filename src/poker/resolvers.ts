@@ -309,8 +309,14 @@ export function registerPokerResolvers(resolver: Resolver) {
   define(resolver, 'cancel', async (l, p) => {
     const denied = guard(l, 'cancel');
     if (denied) return denied;
+    const earlier = l.session?.decision ?? null;
     await store.deleteSession(l.issueId);
-    if (p.clearDecision === true) await jira.deleteProperty('app', l.issueId, DECISION_PROPERTY_KEY).catch(() => undefined);
+    const failed = (code: string) => (e: unknown) => log({ fn: 'cancel', code, status: e instanceof JiraError ? e.status : undefined });
+    if (p.clearDecision === true) await jira.deleteProperty('app', l.issueId, DECISION_PROPERTY_KEY).catch(failed('CLEAR_FAILED'));
+    // Cancelling a reopened session keeps the earlier decision: mark it decided again.
+    else if (earlier) {
+      await jira.setProperty('app', l.issueId, DECISION_PROPERTY_KEY, toProperty(earlier, 'decided')).catch(failed('RESTORE_FAILED'));
+    }
     return view(l, null, []);
   });
 }

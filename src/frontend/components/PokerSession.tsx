@@ -373,6 +373,7 @@ export const PokerSession = () => {
   const [note, setNote] = useState('');
   const [tick, setTick] = useState(0);
   const [evidence, setEvidence] = useState<LaneEvidenceView | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const offset = useRef(0);
 
   const last = useRef('');
@@ -424,6 +425,7 @@ export const PokerSession = () => {
   // Keep the local vote in sync with the server copy when the round changes.
   useEffect(() => {
     setDraft(paramsFrom(view?.me.myVote));
+    setConfirmCancel(false);
   }, [s?.id, s?.round]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Prefill the finalize form from the suggestion once per reveal (TP-FR-25).
@@ -519,6 +521,40 @@ export const PokerSession = () => {
     );
   }
 
+  // Cancel while voting or revealed: a confirm step, then the session and its votes go.
+  const CancelSession = canFacilitate ? (
+    confirmCancel ? (
+      <SectionMessage appearance="warning" title="Cancel this session?">
+        <Text>
+          {s.decision
+            ? 'The votes are discarded. The earlier decision stays on the work item.'
+            : 'The votes are discarded and no decision is saved.'}
+        </Text>
+        <Inline space="space.100">
+          <Button
+            appearance="danger"
+            isDisabled={busy}
+            onClick={() => {
+              setConfirmCancel(false);
+              void call('cancel', { clearDecision: false });
+            }}
+          >
+            Cancel session
+          </Button>
+          <Button appearance="subtle" isDisabled={busy} onClick={() => setConfirmCancel(false)}>
+            Keep the session
+          </Button>
+        </Inline>
+      </SectionMessage>
+    ) : (
+      <Inline>
+        <Button appearance="subtle" isDisabled={busy} onClick={() => setConfirmCancel(true)}>
+          Cancel session
+        </Button>
+      </Inline>
+    )
+  ) : null;
+
   const header = (
     <Stack space="space.100">
       <Heading size="small">Delegate this work to a human, an agent or both?</Heading>
@@ -586,6 +622,7 @@ export const PokerSession = () => {
         <Text size="small" color="color.text.subtle">
           After finalize, the decision is saved on the work item: the agent setup, or the estimate when a human builds it.
         </Text>
+        {CancelSession}
       </Stack>
     );
   }
@@ -708,6 +745,7 @@ export const PokerSession = () => {
             Waiting for the facilitator to finalize.
           </Text>
         )}
+        {CancelSession}
       </Stack>
     );
   }
