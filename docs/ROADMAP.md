@@ -15,7 +15,7 @@ The full loop works end to end inside Jira, with no external egress. Every actio
 
 Today "agent" is a single option. Real teams split work by risk and specialty, while keeping Jira as the policy layer.
 
-- **Lanes with fail-closed rules.** Admins define named lanes — `feature`, `tests`, `ui`, `docs` — each bound to an implementer profile (Claude Code, Codex, Cursor, Copilot, Rovo Dev…) with model and mode settings and verification gates. Risk-capped items cannot be routed to an autonomous lane without an explicit human reviewer. The lane is searchable as `adlLane`.
+- **Lanes with fail-closed rules.** Admins define named lanes — `feature`, `tests`, `ui`, `docs` — each bound to an implementer profile (Claude Code, Codex, Cursor, Copilot, Rovo Dev…) with model and mode settings and verification gates. Risk-capped items cannot be routed to an autonomous lane without an explicit human reviewer. The lane is searchable as `nextTpLane`. *Status: lane settings are in (admin page, defaults `feature`, `tests`, `ui`, `docs`); lanes in decisions come next.*
 - **Lane-aware briefs.** Briefs embed the lane's gates, scope boundaries and expected report format, so the agent needs no chat history.
 - **Evidence-based routing.** The orchestrators we looked at leave routing to the user. We combine AI-Fit bands with recorded outcomes to suggest a lane with its track record: *"tests lane: 4 delivered, 0% rework."*
 

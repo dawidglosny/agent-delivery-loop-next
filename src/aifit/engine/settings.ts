@@ -1,3 +1,4 @@
+import { DEFAULT_LANES, LANES_VERSION, readLanes, validateLanes } from './lanes';
 import type { CriterionId, DictionaryKey, Settings } from './types';
 
 /** Bump on every change to the engine's default rules (spec §13). */
@@ -32,6 +33,8 @@ export const DEFAULT_SETTINGS: Settings = {
   designDomains: ['figma.com', 'www.figma.com'],
   dictionaries: DEFAULT_DICTIONARIES,
   aiDraftEnabled: false,
+  lanesVersion: LANES_VERSION,
+  lanes: DEFAULT_LANES,
 };
 
 const HOSTNAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
@@ -65,6 +68,7 @@ export function validateSettings(s: Settings): ValidationError[] {
   if (s.designDomains.length === 0 || s.designDomains.some((d) => !HOSTNAME.test(d))) {
     errors.push({ field: 'designDomains', message: 'Use valid host names, for example figma.com.' });
   }
+  errors.push(...validateLanes(s.lanes));
   return errors;
 }
 
@@ -88,5 +92,20 @@ export function scoringFieldsChanged(a: Settings, b: Settings): boolean {
 /** Merge saved settings with a new draft, bumping rubricVersion when scoring changes. */
 export function nextSettings(current: Settings, draft: Settings): Settings {
   const bump = scoringFieldsChanged(current, draft);
-  return { ...draft, schemaVersion: 1, rubricVersion: current.rubricVersion + (bump ? 1 : 0) };
+  return { ...draft, schemaVersion: 1, lanesVersion: LANES_VERSION, rubricVersion: current.rubricVersion + (bump ? 1 : 0) };
+}
+
+/** Old shapes still read: missing fields take defaults, lanes are coerced (see readLanes). */
+export function mergeSettings(saved: Partial<Settings> | undefined | null): Settings {
+  // Copies the defaults, so callers never share (and mutate) DEFAULT_LANES.
+  if (!saved) return { ...DEFAULT_SETTINGS, lanes: readLanes(undefined) };
+  return {
+    ...DEFAULT_SETTINGS,
+    ...saved,
+    thresholds: { ...DEFAULT_SETTINGS.thresholds, ...saved.thresholds },
+    weights: { ...DEFAULT_SETTINGS.weights, ...saved.weights },
+    dictionaries: { ...DEFAULT_SETTINGS.dictionaries, ...saved.dictionaries },
+    lanesVersion: LANES_VERSION,
+    lanes: readLanes(saved.lanes),
+  };
 }

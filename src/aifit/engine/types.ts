@@ -70,6 +70,25 @@ export type Settings = {
   designDomains: string[];
   dictionaries: Record<DictionaryKey, string[]>;
   aiDraftEnabled: boolean;
+  /** Version of the lanes shape. Settings saved before lanes existed have neither field. */
+  lanesVersion: 1;
+  lanes: Lane[];
+};
+
+export type LaneImplementer = 'claude-code' | 'codex' | 'cursor' | 'copilot' | 'rovo-dev' | 'other';
+/** `autonomous-run` is the only autonomous mode (see isAutonomous): one source of truth. */
+export type LaneMode = 'plan-first' | 'edit' | 'autonomous-run';
+
+/** A named delegation lane an admin defines; decisions refer to it by `key`. */
+export type Lane = {
+  key: string;
+  name: string;
+  implementer: LaneImplementer;
+  /** Free text, for example a model id; empty means the implementer's default. */
+  model: string;
+  mode: LaneMode;
+  /** Checks the agent's work must pass before a human lands it. */
+  gates: string[];
 };
 
 export type Band = 'agent' | 'hybrid' | 'human';

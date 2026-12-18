@@ -1,5 +1,6 @@
 // Admin page resolvers: AI-Fit settings (spec §8) and demo work items (IA-FR-23).
 import type Resolver from '@forge/resolver';
+import { coerceLane } from '../aifit/engine/lanes';
 import { nextSettings, validateSettings } from '../aifit/engine/settings';
 import type { CriterionId, Settings } from '../aifit/engine/types';
 import { enqueue } from '../aifit/jobs';
@@ -22,7 +23,7 @@ export type AdminView = {
 /** The editable part of the settings; everything else is kept from the stored copy. */
 export type SettingsDraft = Pick<
   Settings,
-  'thresholds' | 'weights' | 'enabledIssueTypes' | 'storyPointsFieldId' | 'maxStoryPoints' | 'acFieldId' | 'designDomains'
+  'thresholds' | 'weights' | 'enabledIssueTypes' | 'storyPointsFieldId' | 'maxStoryPoints' | 'acFieldId' | 'designDomains' | 'lanes'
 >;
 
 export function applyDraft(current: Settings, d: Partial<SettingsDraft>): Settings {
@@ -41,6 +42,8 @@ export function applyDraft(current: Settings, d: Partial<SettingsDraft>): Settin
     enabledIssueTypes: list(d.enabledIssueTypes, current.enabledIssueTypes),
     maxStoryPoints: num(d.maxStoryPoints, current.maxStoryPoints),
     designDomains: list(d.designDomains, current.designDomains).map((x) => x.toLowerCase()),
+    // Not capped here: validation reports too many lanes instead of dropping them silently.
+    lanes: Array.isArray(d.lanes) ? d.lanes.map(coerceLane) : current.lanes,
   };
   const sp = optId(d.storyPointsFieldId, current.storyPointsFieldId);
   const ac = optId(d.acFieldId, current.acFieldId);

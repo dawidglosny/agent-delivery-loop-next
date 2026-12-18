@@ -1,21 +1,13 @@
 import { kvs } from '@forge/kvs';
 import { createHash } from 'node:crypto';
-import { DEFAULT_SETTINGS } from '../aifit/engine/settings';
+import { mergeSettings } from '../aifit/engine/settings';
 import type { Settings } from '../aifit/engine/types';
 
 const SETTINGS_KEY = 'af:settings';
 
 /** Saved settings merged over the defaults, so new fields get default values. */
 export async function loadSettings(): Promise<Settings> {
-  const saved = await kvs.get<Partial<Settings>>(SETTINGS_KEY);
-  if (!saved) return DEFAULT_SETTINGS;
-  return {
-    ...DEFAULT_SETTINGS,
-    ...saved,
-    thresholds: { ...DEFAULT_SETTINGS.thresholds, ...saved.thresholds },
-    weights: { ...DEFAULT_SETTINGS.weights, ...saved.weights },
-    dictionaries: { ...DEFAULT_SETTINGS.dictionaries, ...saved.dictionaries },
-  };
+  return mergeSettings(await kvs.get<Partial<Settings>>(SETTINGS_KEY));
 }
 
 export const saveSettings = (s: Settings) => kvs.set(SETTINGS_KEY, s);

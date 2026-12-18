@@ -20,6 +20,7 @@ import { invoke } from '@forge/bridge';
 import type { AdminView, SettingsDraft } from '../admin/resolvers';
 import type { CriterionId } from '../aifit/engine/types';
 import { CRITERION_NAME } from '../aifit/copy';
+import { LanesEditor } from './components/LanesEditor';
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string; field?: string } };
 
@@ -43,6 +44,7 @@ const toDraft = (v: AdminView): SettingsDraft => ({
   maxStoryPoints: v.settings.maxStoryPoints,
   acFieldId: v.settings.acFieldId,
   designDomains: [...v.settings.designDomains],
+  lanes: v.settings.lanes.map((l) => ({ ...l, gates: [...l.gates] })),
 });
 
 const NumberField = ({ id, label, value, onChange }: { id: string; label: string; value: number; onChange: (n: number) => void }) => (
@@ -231,6 +233,15 @@ const App = () => {
             {fieldErr('designDomains')}
           </Stack>
         </Stack>
+      </Box>
+
+      <Box xcss={section}>
+        <LanesEditor
+          lanes={draft.lanes}
+          savedKeys={view.settings.lanes.map((l) => l.key)}
+          error={error?.field?.startsWith('lanes') ? error : null}
+          onChange={(lanes) => set({ lanes })}
+        />
       </Box>
 
       {error && !error.field && (
