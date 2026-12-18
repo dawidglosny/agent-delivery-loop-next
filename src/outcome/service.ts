@@ -4,6 +4,8 @@ import type { StoredResult } from '../aifit/engine/types';
 import { DECISION_PROPERTY_KEY, type DecisionProperty } from '../poker/domain/property';
 import { jira } from '../infra/jira';
 import { deliveryStats, nextOutcome, OUTCOME_PROPERTY_KEY, type DeliveryStats, type Outcome } from './domain';
+import { laneRecords, type LaneRecord, type OutcomeEntry } from './lanes';
+import type { LaneRef } from '../poker/domain/lanes';
 
 type IssueWithProps = {
   fields?: { status?: { statusCategory?: { key?: string } } };
@@ -33,17 +35,35 @@ export async function trackOutcome(issueId: string): Promise<'WRITTEN' | 'UNCHAN
 
 const STATS_LIMIT = 100;
 
-/** Delivery stats for a project, from items delivered at least once (as the user). */
-export async function projectDeliveryStats(projectKey: string): Promise<DeliveryStats & { truncated: boolean }> {
+/** A project JQL clause from a validated key ("KAN") or numeric id; anything else is refused. */
+export function projectClause(project: string): string {
+  if (/^\d{1,18}$/.test(project)) return `project = ${project}`;
+  if (/^[A-Z][A-Z0-9_]{0,9}$/.test(project)) return `project = "${project}"`;
+  throw new Error('Invalid project');
+}
+
+/** Delivered items' outcomes with their decisions, in one search, as the user. */
+export async function projectOutcomeEntries(project: string): Promise<{ entries: OutcomeEntry[]; truncated: boolean }> {
   const issues = await jira.search<{ properties?: Record<string, unknown> }>(
     'user',
-    `project = "${projectKey}" AND nextAdlDelivered > 0 ORDER BY updated DESC`,
+    `${projectClause(project)} AND nextAdlDelivered > 0 ORDER BY updated DESC`,
     ['summary'],
-    [OUTCOME_PROPERTY_KEY],
+    [OUTCOME_PROPERTY_KEY, DECISION_PROPERTY_KEY],
     STATS_LIMIT,
   );
-  const outcomes = issues
-    .map((i) => i.properties?.[OUTCOME_PROPERTY_KEY] as Outcome | undefined)
-    .filter((o): o is Outcome => Boolean(o));
-  return { ...deliveryStats(outcomes), truncated: issues.length >= STATS_LIMIT };
+  const entries = issues.flatMap((i) => {
+    const outcome = i.properties?.[OUTCOME_PROPERTY_KEY] as Outcome | undefined;
+    if (!outcome) return [];
+    return [{ outcome, decision: (i.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null }];
+  });
+  return { entries, truncated: issues.length >= STATS_LIMIT };
+}
+
+/** Delivery stats for a project, from items delivered at least once (as the user). */
+export async function projectDeliveryStats(
+  projectKey: string,
+  lanes: LaneRef[] = [],
+): Promise<DeliveryStats & { truncated: boolean; byLane: LaneRecord[] }> {
+  const { entries, truncated } = await projectOutcomeEntries(projectKey);
+  return { ...deliveryStats(entries.map((e) => e.outcome)), truncated, byLane: laneRecords(entries, lanes) };
 }

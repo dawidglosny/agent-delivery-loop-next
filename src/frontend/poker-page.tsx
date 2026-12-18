@@ -21,6 +21,7 @@ import type { ProjectRow, ProjectView } from '../project/resolvers';
 import type { Group } from '../rovo/format';
 import { BAND_APPEARANCE, BAND_LABEL } from '../aifit/copy';
 import { firstTimeRightPct } from '../outcome/domain';
+import { reworkPct, type LaneRecord } from '../outcome/lanes';
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 
@@ -38,7 +39,7 @@ const TIER = { small: 'S', medium: 'M', large: 'L' } as const;
 
 const LANE_HOLD: Record<string, string> = { unknown: 'Unknown lane', changed: 'Lane changed', blocked: 'Blocked' };
 
-const DecisionCell = ({ d, lane }: { d: ProjectRow['decision']; lane: ProjectRow['laneState'] }) => {
+const DecisionCell = ({ d, lane, risk }: { d: ProjectRow['decision']; lane: ProjectRow['laneState']; risk: string | null }) => {
   if (!d) return <Text color="color.text.subtle">Not decided</Text>;
   if (d.status !== 'decided') return <Lozenge appearance="inprogress">Voting</Lozenge>;
   const laneName = lane?.name ?? d.lane ?? null;
@@ -54,6 +55,11 @@ const DecisionCell = ({ d, lane }: { d: ProjectRow['decision']; lane: ProjectRow
         </Tooltip>
       ) : (
         <Text size="small" color="color.text.subtle">{`${d.consensusPct}%`}</Text>
+      )}
+      {!hold && risk && (
+        <Tooltip content={risk}>
+          <Lozenge appearance="moved">Risky</Lozenge>
+        </Tooltip>
       )}
     </Inline>
   );
@@ -86,6 +92,28 @@ const GapsCell = ({ r }: { r: ProjectRow }) => {
   );
 };
 
+const laneRowName = (r: LaneRecord) => (r.key === null ? 'No lane (decided before lanes)' : r.removed ? `${r.key} (removed)` : (r.name ?? r.key));
+
+/** Agent and hybrid deliveries by lane, counted in the lane's current mode. */
+const ByLane = ({ rows }: { rows: LaneRecord[] }) => (
+  <Stack space="space.050">
+    <Text size="small" color="color.text.subtle">
+      Agent and hybrid work by lane
+    </Text>
+    {rows
+      .filter((r) => r.current.delivered + r.earlierMode.delivered > 0)
+      .map((r) => (
+        <Inline key={r.key ?? '-'} space="space.100" alignBlock="center">
+          <Lozenge>{laneRowName(r)}</Lozenge>
+          <Text>
+            {`${r.current.delivered} delivered · ${r.current.reworked} reworked · ${reworkPct(r.current)}% rework` +
+              (r.earlierMode.delivered ? ` · +${r.earlierMode.delivered} before its mode changed` : '')}
+          </Text>
+        </Inline>
+      ))}
+  </Stack>
+);
+
 const Outcomes = ({ o }: { o: ProjectView['outcomes'] }) => {
   if (!o) return null;
   return (
@@ -111,6 +139,7 @@ const Outcomes = ({ o }: { o: ProjectView['outcomes'] }) => {
               </Inline>
             ))}
           </Stack>
+          {(o.byLane ?? []).some((r) => r.current.delivered + r.earlierMode.delivered > 0) && <ByLane rows={o.byLane} />}
           {o.byBand.length > 0 && (
             <Stack space="space.050">
               <Text size="small" color="color.text.subtle">
@@ -128,7 +157,7 @@ const Outcomes = ({ o }: { o: ProjectView['outcomes'] }) => {
       )}
       {o.truncated && (
         <Text size="small" color="color.text.subtle">
-          Based on the 100 most recently updated delivered items.
+          Based on the latest 100 delivered items.
         </Text>
       )}
     </Stack>
@@ -160,7 +189,7 @@ const toTableRow = (r: ProjectRow) => ({
     },
     { key: r.score ?? -1, content: <ScoreCell r={r} /> },
     { key: r.gapCount, content: <GapsCell r={r} /> },
-    { key: r.decision?.option ?? '', content: <DecisionCell d={r.decision} lane={r.laneState} /> },
+    { key: r.decision?.option ?? '', content: <DecisionCell d={r.decision} lane={r.laneState} risk={r.riskWarning ?? null} /> },
     {
       key: r.decision?.reviewer ?? '',
       content:

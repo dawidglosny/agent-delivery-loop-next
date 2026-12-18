@@ -1,6 +1,6 @@
 // Delivery outcome of a delegated work item: closes the loop from the Task Poker
 // decision to what actually happened. Pure, no Forge imports.
-import type { Band, StoredResult } from '../aifit/engine/types';
+import type { Band, LaneMode, StoredResult } from '../aifit/engine/types';
 import type { DecisionProperty } from '../poker/domain/property';
 import type { ModelTier, Option, Reviewer } from '../poker/domain/types';
 
@@ -14,6 +14,13 @@ export type Outcome = {
   option: Option;
   modelTier: ModelTier | null;
   reviewer: Reviewer | null;
+  /**
+   * The decision's lane and its mode when tracking started (added later, optional):
+   * outcomes saved before lanes have neither and read as "no lane" unless the same
+   * decision still carries one (see laneOf).
+   */
+  lane?: string | null;
+  laneMode?: LaneMode | null;
   /** AI-Fit when tracking started, so stats compare the score with the result. */
   aiFitScore: number | null;
   aiFitBand: Band | null;
@@ -51,6 +58,8 @@ export function nextOutcome(prev: Outcome | null, input: OutcomeInput): Outcome 
           option: d.option,
           modelTier: d.modelTier,
           reviewer: d.reviewer,
+          lane: d.option === 'human' ? null : (d.lane ?? null),
+          laneMode: d.option === 'human' ? null : (d.laneMode ?? null),
           aiFitScore: input.readiness?.score ?? null,
           aiFitBand: input.readiness?.band ?? null,
           state: 'open',

@@ -17,7 +17,7 @@ Today "agent" is a single option. Real teams split work by risk and specialty, w
 
 - **Lanes with fail-closed rules.** Admins define named lanes — `feature`, `tests`, `ui`, `docs` — each bound to an implementer profile (Claude Code, Codex, Cursor, Copilot, Rovo Dev…) with model and mode settings and verification gates. Items that touch any sensitive domain (or are risk-capped) cannot be routed to an autonomous lane without an explicit human reviewer. The lane is searchable as `nextTpLane`. *Status: lane settings are in (admin page, defaults `feature`, `tests`, `ui`, `docs`), and Task Poker votes and decisions carry a lane, with the risk rule (any one sensitive domain, the AI-Fit risk cap or no score) enforced at vote and finalize. A decision whose lane was removed, changed mode or now fails the rule is shown as not ready to hand off. The hand-off gates (finalize and the brief) re-score a stale AI-Fit result first and refuse an autonomous lane with AI review when it cannot be scored. Briefs are lane-aware (see below).*
 - **Lane-aware briefs.** Briefs embed the lane's gates, scope boundaries and expected report format, so the agent needs no chat history. *Status: done. The brief has a Lane section (implementer, mode and how to work, model, gates as a checklist, admin-defined scope) and a Report back template; decisions without a lane get supervised wording. Gates and scope are read live, so changing them applies to the next brief without a re-decide.*
-- **Evidence-based routing.** The orchestrators we looked at leave routing to the user. We combine AI-Fit bands with recorded outcomes to suggest a lane with its track record: *"tests lane: 4 delivered, 0% rework."*
+- **Evidence-based routing.** The orchestrators we looked at leave routing to the user. We combine AI-Fit bands with recorded outcomes to suggest a lane with its track record: *"tests lane: 4 delivered, 0% rework."* *Status: done. Outcomes record the lane and its mode (`next.adl.outcome`, additive). Task Poker shows each lane's track record and scope, and after reveal an evidence line that ranks lanes only with at least 5 deliveries each in their current mode, preferring the item's AI-Fit band. It never suggests an autonomous lane the guard would block, and it never prefills the decision. A risky item in an autonomous lane gets a warning in Task Poker, on the board and in the brief. The board shows outcomes by lane.*
 
 ## Then: closed-loop reporting and review gates
 
@@ -30,6 +30,7 @@ Today "agent" is a single option. Real teams split work by risk and specialty, w
 - **Pull-based MCP / Rovo tools.** Fetch the next ready item for a lane, pull its brief and report the run result, without giving agents repository credentials or merge rights through Jira.
 - **AI-Fit calibration.** Compare readiness scores at decision time (already stored as `nextAdlAiFitAtStart`) with outcomes, to tune thresholds and catch false positives.
 - **Team analytics and opt-in drafting.** Cost, rework and first-time-right by lane, model tier and AI-Fit band; optional, admin-gated AI drafting of acceptance criteria and briefs.
+- **Lane-vs-task fit.** A structured check that a task fits its lane (for example, a tests lane whose task changes production code), from lane kinds and detected paths, instead of free-text heuristics.
 - **Marketplace listing.**
 
 ## Principles we keep

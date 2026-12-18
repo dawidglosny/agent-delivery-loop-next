@@ -25,7 +25,7 @@ import {
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { IMPLEMENTER_NAME, isAutonomous, MODE_NAME } from '../../aifit/engine/lanes';
-import { isRoutable, laneGuard, toGuardReadiness, type GuardReadiness, type LaneRef } from '../../poker/domain/lanes';
+import { isRoutable, laneGuard, laneRiskWarning, toGuardReadiness, type GuardReadiness, type LaneRef } from '../../poker/domain/lanes';
 import { decisionLabel } from '../../poker/domain/property';
 import {
   DEFAULT_AGENT_VOTE,
@@ -36,7 +36,7 @@ import {
   type Vote,
 } from '../../poker/domain/types';
 import type { SessionView } from '../../poker/domain/view';
-import type { PokerEnvelope } from '../../poker/resolvers';
+import type { LaneEvidenceView, PokerEnvelope } from '../../poker/resolvers';
 import { suggestionFromReadiness } from '../../shared/suggestion';
 import { AgentBrief } from './AgentBrief';
 
@@ -126,11 +126,33 @@ const blockerOf = (p: Params, lanes: LaneRef[], readiness: GuardReadiness): { fi
   return g.ok ? null : { field: 'reviewer', text: g.reason };
 };
 
-const laneLabel = (l: LaneRef) =>
-  `${l.name} · ${isAutonomous(l) ? 'Autonomous' : 'Supervised'} · ${IMPLEMENTER_NAME[l.implementer]}, ${MODE_NAME[l.mode].toLowerCase()}, ${l.gateCount} gate${l.gateCount === 1 ? '' : 's'}`;
+const laneLabel = (l: LaneRef, record?: string) =>
+  [
+    `${l.name} · ${isAutonomous(l) ? 'Autonomous' : 'Supervised'} · ${IMPLEMENTER_NAME[l.implementer]}, ${MODE_NAME[l.mode].toLowerCase()}, ${l.gateCount} gate${l.gateCount === 1 ? '' : 's'}`,
+    record ? ` — ${record}` : '',
+    l.scope?.length ? ` · Scope: ${l.scope.join('; ')}` : '',
+  ].join('');
 
-const LanePicker = ({ p, lanes, onChange, disabled }: { p: Params; lanes: LaneRef[]; onChange: (p: Params) => void; disabled?: boolean }) =>
-  lanes.length === 0 ? (
+/** Track record per lane key (a hint from delivery outcomes), when loaded. */
+type Records = Record<string, string> | undefined;
+
+const LanePicker = ({
+  p,
+  lanes,
+  onChange,
+  disabled,
+  records,
+  readiness,
+}: {
+  p: Params;
+  lanes: LaneRef[];
+  onChange: (p: Params) => void;
+  disabled?: boolean;
+  records?: Records;
+  readiness: GuardReadiness;
+}) => {
+  const warning = laneRiskWarning(lanes.find((l) => l.key === p.lane) ?? null, readiness, p.reviewer);
+  return lanes.length === 0 ? (
     <Text size="small" color="color.text.subtle">
       No lanes are set up, so this decision has no lane. A Jira admin can add lanes in AI-Fit settings (Next).
     </Text>
@@ -142,12 +164,18 @@ const LanePicker = ({ p, lanes, onChange, disabled }: { p: Params; lanes: LaneRe
       <RadioGroup
         name="tp-lane"
         isDisabled={disabled}
-        options={lanes.map((l) => ({ label: laneLabel(l), value: l.key }))}
+        options={lanes.map((l) => ({ label: laneLabel(l, records?.[l.key]), value: l.key }))}
         value={p.lane ?? undefined}
         onChange={(e) => onChange({ ...p, lane: (e.target.value as string) || null })}
       />
+      {warning && (
+        <Text size="small" color="color.text.warning">
+          {warning}
+        </Text>
+      )}
     </Stack>
   );
+};
 
 // ---------- building blocks
 
@@ -211,12 +239,14 @@ const ParamsEditor = ({
   lanes,
   readiness,
   blockedNote,
+  records,
 }: {
   p: Params;
   onChange: (p: Params) => void;
   disabled?: boolean;
   lanes: LaneRef[];
   readiness: GuardReadiness;
+  records?: Records;
   /** Shown under a blocker, e.g. that an earlier vote stays when this draft is not sent. */
   blockedNote?: string;
 }) => {
@@ -227,7 +257,7 @@ const ParamsEditor = ({
   const blocker = blockerOf(p, lanes, readiness);
   return (
     <Stack space="space.150">
-      <LanePicker p={p} lanes={lanes} onChange={onChange} disabled={disabled} />
+      <LanePicker p={p} lanes={lanes} onChange={onChange} disabled={disabled} records={records} readiness={readiness} />
       <Inline space="space.200" shouldWrap alignBlock="end">
         <Stack space="space.050">
           <Text size="small" weight="medium">
@@ -342,6 +372,7 @@ export const PokerSession = () => {
   const [final, setFinal] = useState<Params | null>(null);
   const [note, setNote] = useState('');
   const [tick, setTick] = useState(0);
+  const [evidence, setEvidence] = useState<LaneEvidenceView | null>(null);
   const offset = useRef(0);
 
   const last = useRef('');
@@ -411,6 +442,16 @@ export const PokerSession = () => {
       setNote('');
     }
   }, [s?.state, s?.round]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Lane track record: loaded once, only while lanes are being chosen (one search, cached per user).
+  const needsEvidence = !!s && (s.state === 'VOTING' || s.state === 'REVEALED') && (view?.lanes?.length ?? 0) > 0;
+  useEffect(() => {
+    if (!needsEvidence || evidence) return;
+    void (invoke('poker.laneEvidence') as Promise<PokerEnvelope<LaneEvidenceView>>)
+      .then((r) => setEvidence(r.ok ? r.data : { available: false, text: 'Track record unavailable.' }))
+      .catch(() => setEvidence({ available: false, text: 'Track record unavailable.' }));
+  }, [needsEvidence]); // eslint-disable-line react-hooks/exhaustive-deps
+  const records = evidence?.available ? evidence.perLane : undefined;
 
   // Polling fallback (Task Poker §7.5): only while a vote is open; a decided session is static.
   useEffect(() => {
@@ -513,6 +554,7 @@ export const PokerSession = () => {
               disabled={busy}
               lanes={lanes}
               readiness={guardReadiness}
+              records={records}
               blockedNote={me.myVote ? 'Not sent: your earlier vote stays.' : undefined}
             />
           </Stack>
@@ -612,6 +654,11 @@ export const PokerSession = () => {
             )}
           </Inline>
         )}
+        {lanes.length > 0 && evidence && (
+          <Text size="small" color="color.text.subtle">
+            {evidence.text}
+          </Text>
+        )}
         {aiFit && (
           <SectionMessage appearance="discovery">
             <Text>{aiFit.text}</Text>
@@ -638,7 +685,7 @@ export const PokerSession = () => {
                 It's a tie. Pick the option.
               </Text>
             )}
-            <ParamsEditor p={final} onChange={setFinal} disabled={busy} lanes={lanes} readiness={guardReadiness} />
+            <ParamsEditor p={final} onChange={setFinal} disabled={busy} lanes={lanes} readiness={guardReadiness} records={records} />
             <Stack space="space.050">
               <Label labelFor="tp-note">Note (optional)</Label>
               <Textfield id="tp-note" value={note} maxLength={280} onChange={(e) => setNote(String(e.target.value ?? ''))} />

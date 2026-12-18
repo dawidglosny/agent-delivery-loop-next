@@ -218,6 +218,20 @@ describe('lane-aware brief', () => {
     expect(t).not.toContain('ask in a comment');
   });
 
+  it('warns at the top of the lane when a risky item goes to an autonomous lane', () => {
+    // readiness: payments, AI-Fit capped; a human reviewer lets the guard pass.
+    const t = text({ decision: tests, lanes });
+    expect(t).toContain(
+      '## Lane: Tests\n- Warning: this work item touches payments. Stop and ask the person who handed off the work before changing those areas, even in autonomous mode.',
+    );
+    expect(text({ decision: tests, lanes, readiness: null })).toContain('- Warning: this work item has no AI-Fit score.');
+  });
+
+  it('does not warn for a clean item or a supervised lane', () => {
+    expect(text({ decision: tests, lanes, readiness: clean })).not.toContain('Warning');
+    expect(text({ decision: decision({ lane: 'feature', laneMode: 'plan-first' }), lanes })).not.toContain('Warning');
+  });
+
   it('shows no lane details when the lane is not routable', () => {
     const b = buildBrief(input({ decision: decision({ lane: 'tests', laneMode: 'autonomous-run', reviewer: 'agent' }), lanes }));
     expect(b).toMatchObject({ ok: false, reason: 'NOT_ROUTABLE' });

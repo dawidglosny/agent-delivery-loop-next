@@ -4,12 +4,13 @@ import { RESULT_PROPERTY_KEY } from '../aifit/inputs';
 import type { Band, StoredResult } from '../aifit/engine/types';
 import { enqueue } from '../aifit/jobs';
 import { DECISION_PROPERTY_KEY, type DecisionProperty } from '../poker/domain/property';
-import { decisionLaneState, toLaneRef, type LaneRef, type LaneStatus } from '../poker/domain/lanes';
+import { decisionLaneState, laneRiskWarning, toGuardReadiness, toLaneRef, type LaneRef, type LaneStatus } from '../poker/domain/lanes';
 import { groupOf, type Group } from '../rovo/format';
 import { jira, JiraError } from '../infra/jira';
 import { hashAccount, loadSettings, takeRateLimit } from '../infra/store';
 import { projectDeliveryStats } from '../outcome/service';
 import type { DeliveryStats } from '../outcome/domain';
+import type { LaneRecord } from '../outcome/lanes';
 
 export type ProjectRow = {
   id: string;
@@ -25,6 +26,8 @@ export type ProjectRow = {
   decision: Pick<DecisionProperty, 'status' | 'option' | 'modelTier' | 'reviewer' | 'consensusPct' | 'lane'> | null;
   /** The decision's lane against current settings and readiness; null when not decided. */
   laneState: { status: LaneStatus; name: string | null; reason: string | null } | null;
+  /** A risky item in an autonomous lane: a warning only (the guard allowed it, e.g. with a human reviewer). */
+  riskWarning: string | null;
   group: Group;
 };
 
@@ -33,7 +36,7 @@ export type ProjectView = {
   rows: ProjectRow[];
   truncated: boolean;
   /** Null when the outcome search failed; the board still shows the rows. */
-  outcomes: (DeliveryStats & { truncated: boolean }) | null;
+  outcomes: (DeliveryStats & { truncated: boolean; byLane: LaneRecord[] }) | null;
 };
 
 type Ctx = { accountId?: string; extension?: { project?: { key?: string; id?: string | number } } };
@@ -66,6 +69,7 @@ export function toRow(i: SearchIssue, lanes: LaneRef[] = []): ProjectRow {
       ? { status: d.status, option: d.option, modelTier: d.modelTier, reviewer: d.reviewer, consensusPct: d.consensusPct, lane: d.lane ?? null }
       : null,
     laneState: ls ? { status: ls.status, name: ls.lane?.name ?? null, reason: ls.reason } : null,
+    riskWarning: ls?.status === 'ok' ? laneRiskWarning(ls.lane, toGuardReadiness(r), d?.reviewer) : null,
     group: groupOf({ key: i.key, summary, readiness: r, decision: d, laneState: ls }),
   };
 }
@@ -76,7 +80,9 @@ const projectKeyOf = (ctx: Ctx) => {
 };
 
 async function list(projectKey: string): Promise<ProjectView> {
-  const [issues, outcomes, settings] = await Promise.all([
+  const settings = await loadSettings();
+  const lanes = settings.lanes.map(toLaneRef);
+  const [issues, outcomes] = await Promise.all([
     jira.search<SearchIssue>(
       'user',
       `project = "${projectKey}" AND statusCategory != Done ORDER BY rank ASC`,
@@ -84,13 +90,11 @@ async function list(projectKey: string): Promise<ProjectView> {
       [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY],
       LIMIT,
     ),
-    projectDeliveryStats(projectKey).catch((e) => {
+    projectDeliveryStats(projectKey, lanes).catch((e) => {
       console.log(JSON.stringify({ fn: 'project.outcomes', code: 'ERROR', status: e instanceof JiraError ? e.status : undefined }));
       return null;
     }),
-    loadSettings(),
   ]);
-  const lanes = settings.lanes.map(toLaneRef);
   return { projectKey, rows: issues.map((i) => toRow(i, lanes)), truncated: issues.length >= LIMIT, outcomes };
 }
 

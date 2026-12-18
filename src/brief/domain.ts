@@ -5,7 +5,7 @@ import type { Lane, LaneMode, StoredResult } from '../aifit/engine/types';
 import { IMPLEMENTER_NAME, MODE_NAME } from '../aifit/engine/lanes';
 import { BAND_LABEL, domainList, gapCopy } from '../aifit/copy';
 import type { DecisionProperty } from '../poker/domain/property';
-import { decisionLaneState, isRoutable, toLaneRef } from '../poker/domain/lanes';
+import { decisionLaneState, isRoutable, laneRisk, toGuardReadiness, toLaneRef, type LaneRisk } from '../poker/domain/lanes';
 
 export const MAX_TASK_CHARS = 6000;
 
@@ -50,12 +50,23 @@ const HOW_TO_WORK: Record<LaneMode, string> = {
 /** Admin text goes in as list items only, so a line cannot add headings to the brief. */
 const item = (text: string) => `- ${text}`;
 
-function laneSection(lane: Lane | null, tier: string): string[] {
+/** A warning only: the guard already allowed this hand-off (for example with a human reviewer). */
+function riskLine(r: LaneRisk): string {
+  const stop = 'Stop and ask the person who handed off the work before changing';
+  if (r.kind === 'noScore') {
+    return `- Warning: this work item has no AI-Fit score. ${stop} anything sensitive (payments, auth, personal data, migrations), even in autonomous mode.`;
+  }
+  if (!r.domains.length) return `- Warning: AI-Fit capped this work item for risk. ${stop} risky areas, even in autonomous mode.`;
+  return `- Warning: this work item touches ${domainList(r.domains)}. ${stop} those areas, even in autonomous mode.`;
+}
+
+function laneSection(lane: Lane | null, tier: string, risk: LaneRisk | null): string[] {
   if (!lane) {
     return ['## Lane: none', '- Work supervised: write a plan and wait for a person to approve it before editing files.'];
   }
   const out = [
     `## Lane: ${lane.name}`,
+    ...(risk ? [riskLine(risk)] : []),
     `- Implementer: ${IMPLEMENTER_NAME[lane.implementer] ?? lane.implementer}`,
     `- Lane mode: ${MODE_NAME[lane.mode]}. ${HOW_TO_WORK[lane.mode]}`,
     `- Model: ${lane.model || `the implementer's default (model tier: ${tier})`}`,
@@ -148,7 +159,7 @@ export function buildBrief(i: BriefInput): Brief {
   if (d.note.trim()) lines.push(`- Team note: ${d.note.trim()}`);
 
   lines.push('');
-  lines.push(...laneSection(lane, tier));
+  lines.push(...laneSection(lane, tier, laneRisk(lane, toGuardReadiness(i.readiness))));
 
   lines.push('');
   lines.push('## Task');

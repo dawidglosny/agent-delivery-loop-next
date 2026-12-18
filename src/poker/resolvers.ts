@@ -26,6 +26,9 @@ import { validateNote, validateParams, validateParticipants } from './domain/val
 import { toSessionView, type ReadinessSummary, type SessionView } from './domain/view';
 import * as store from './store';
 import { gateReadiness, getReadiness } from '../shared/readiness';
+import { laneEvidence, type Evidence } from '../outcome/lanes';
+import { projectOutcomeEntries } from '../outcome/service';
+import { cachedFor, outcomesCacheKey } from '../outcome/cache';
 import { jira, JiraError } from '../infra/jira';
 import { loadSettings } from '../infra/store';
 
@@ -178,8 +181,32 @@ function define(resolver: Resolver, name: string, handler: Handler) {
   });
 }
 
+export type LaneEvidenceView = (Evidence & { available: true }) | { available: false; text: string };
+
+/** The project to read outcomes from: the panel's project id, else the work item key's prefix. */
+const projectOf = (l: Pick<Loaded, 'projectId' | 'issueKey'>) =>
+  /^\d+$/.test(l.projectId) ? l.projectId : (/^([A-Z][A-Z0-9_]{0,9})-\d+$/.exec(l.issueKey)?.[1] ?? null);
+
 export function registerPokerResolvers(resolver: Resolver) {
   define(resolver, 'getSession', async (l) => view(l, l.session, l.votes));
+
+  /**
+   * Lane track record from delivery outcomes: a hint for voters, never part of the
+   * decision. One project search per user, cached for 5 minutes per user.
+   */
+  define(resolver, 'laneEvidence', async (l) => {
+    const project = projectOf(l);
+    const unavailable: PokerEnvelope<LaneEvidenceView> = { ok: true, data: { available: false, text: 'Track record unavailable.' } };
+    if (!project || l.lanes.length === 0) return unavailable;
+    try {
+      const { entries, truncated } = await cachedFor(outcomesCacheKey(project, l.accountId), () => projectOutcomeEntries(project));
+      const e = laneEvidence({ entries, lanes: l.lanes, band: l.stored?.band ?? null, readiness: toGuardReadiness(l.stored), truncated });
+      return { ok: true, data: { available: true, ...e } };
+    } catch (err) {
+      log({ action: 'laneEvidence', code: 'SEARCH_FAILED', status: err instanceof JiraError ? err.status : undefined });
+      return unavailable;
+    }
+  });
 
   define(resolver, 'startSession', async (l, p) => {
     const denied = guard(l, 'start');

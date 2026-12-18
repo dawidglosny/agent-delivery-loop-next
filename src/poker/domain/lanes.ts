@@ -5,13 +5,14 @@ import type { Lane, LaneMode, RiskDomain } from '../../aifit/engine/types';
 import type { Option, Reviewer } from './types';
 
 /** What Task Poker needs to know about a lane (a trimmed copy of the admin's Lane). */
-export type LaneRef = Pick<Lane, 'key' | 'name' | 'implementer' | 'mode'> & { gateCount: number };
+export type LaneRef = Pick<Lane, 'key' | 'name' | 'implementer' | 'mode' | 'scope'> & { gateCount: number };
 
 export const toLaneRef = (l: Lane): LaneRef => ({
   key: l.key,
   name: l.name,
   implementer: l.implementer,
   mode: l.mode,
+  scope: [...l.scope],
   gateCount: l.gates.length,
 });
 
@@ -111,4 +112,37 @@ export function laneStatus(
   const guard = laneGuard({ option: d.option, lane, reviewer: d.reviewer, readiness });
   if (!guard.ok) return { status: 'blocked', lane, reason: guard.reason };
   return { status: 'ok', lane, reason: null };
+}
+
+/**
+ * Why an autonomous lane is risky for this work item, or null. A warning only: the
+ * guard still decides what may be routed (it allows this with a human reviewer).
+ * Same detection as the guard: any sensitive domain, an AI-Fit risk cap, or no score.
+ */
+export type LaneRisk = { kind: 'noScore' } | { kind: 'risk'; domains: RiskDomain[] };
+
+export function laneRisk(lane: Pick<LaneRef, 'mode'> | null, readiness: GuardReadiness): LaneRisk | null {
+  if (!lane || !isAutonomous(lane)) return null;
+  if (!readiness) return { kind: 'noScore' };
+  return readiness.capped ? { kind: 'risk', domains: [...new Set(readiness.domains)] } : null;
+}
+
+/**
+ * The warning Task Poker and the board show for a risky item in an autonomous lane.
+ * With a human reviewer it says so, instead of asking for one.
+ */
+export function laneRiskWarning(lane: Pick<LaneRef, 'mode'> | null, readiness: GuardReadiness, reviewer?: Reviewer | null): string | null {
+  const r = laneRisk(lane, readiness);
+  if (!r) return null;
+  const what =
+    r.kind === 'noScore'
+      ? 'This work item has no AI-Fit score yet'
+      : r.domains.length
+        ? `This work item touches ${domainList(r.domains)}`
+        : 'AI-Fit capped this work item for risk';
+  if (reviewer === 'human') {
+    const areas = r.kind === 'risk' && r.domains.length ? 'these areas' : 'anything sensitive';
+    return `${what}. A person reviews it; the agent should stop and ask before changing ${areas}.`;
+  }
+  return `${what}. In an autonomous lane the agent works without stopping: make sure a person reviews it, or pick a supervised lane.`;
 }
