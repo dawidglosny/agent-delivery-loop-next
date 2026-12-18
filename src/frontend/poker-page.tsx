@@ -12,6 +12,10 @@ import ForgeReconciler, {
   SectionMessage,
   Spinner,
   Stack,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
   Text,
   Tooltip,
   xcss,
@@ -22,6 +26,7 @@ import type { Group } from '../rovo/format';
 import { BAND_APPEARANCE, BAND_LABEL } from '../aifit/copy';
 import { firstTimeRightPct, reworkSourceText } from '../outcome/domain';
 import { reworkPct, type LaneRecord } from '../outcome/lanes';
+import { AgentBoard } from './components/AgentBoard';
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 
@@ -292,66 +297,79 @@ const App = () => {
         </Inline>
       </Inline>
 
-      <Inline space="space.300" shouldWrap>
-        <Stack space="space.0">
-          <Text size="small" color="color.text.subtle">
-            Ready for an agent
-          </Text>
-          <Heading size="large">{String(count('ready'))}</Heading>
-        </Stack>
-        <Stack space="space.0">
-          <Text size="small" color="color.text.subtle">
-            Quick wins
-          </Text>
-          <Heading size="large">{String(count('quickWin'))}</Heading>
-        </Stack>
-        <Stack space="space.0">
-          <Text size="small" color="color.text.subtle">
-            Keep human
-          </Text>
-          <Heading size="large">{String(count('keepHuman'))}</Heading>
-        </Stack>
-        <Stack space="space.0">
-          <Text size="small" color="color.text.subtle">
-            Average AI-Fit
-          </Text>
-          <Heading size="large">{avg === null ? '—' : String(avg)}</Heading>
-        </Stack>
-      </Inline>
+      <Tabs id="board-tabs">
+        <TabList>
+          <Tab>Work items</Tab>
+          <Tab>Agent work</Tab>
+        </TabList>
+        <TabPanel>
+          <Stack space="space.200">
+              <Inline space="space.300" shouldWrap>
+                <Stack space="space.0">
+                  <Text size="small" color="color.text.subtle">
+                    Ready for an agent
+                  </Text>
+                  <Heading size="large">{String(count('ready'))}</Heading>
+                </Stack>
+                <Stack space="space.0">
+                  <Text size="small" color="color.text.subtle">
+                    Quick wins
+                  </Text>
+                  <Heading size="large">{String(count('quickWin'))}</Heading>
+                </Stack>
+                <Stack space="space.0">
+                  <Text size="small" color="color.text.subtle">
+                    Keep human
+                  </Text>
+                  <Heading size="large">{String(count('keepHuman'))}</Heading>
+                </Stack>
+                <Stack space="space.0">
+                  <Text size="small" color="color.text.subtle">
+                    Average AI-Fit
+                  </Text>
+                  <Heading size="large">{avg === null ? '—' : String(avg)}</Heading>
+                </Stack>
+              </Inline>
 
-      <Outcomes o={res.data.outcomes} />
+              <Outcomes o={res.data.outcomes} />
 
-      {notice && (
-        <SectionMessage appearance="information">
-          <Text>{notice}</Text>
-        </SectionMessage>
-      )}
+              {notice && (
+                <SectionMessage appearance="information">
+                  <Text>{notice}</Text>
+                </SectionMessage>
+              )}
 
-      <Box xcss={xcss({ overflowX: 'auto' })}>
-        <ButtonGroup label="Filter by group">
-          {GROUPS.map((g) => (
-            <Button key={g.key} isSelected={filter === g.key} onClick={() => setFilter(g.key)}>
-              {`${g.label} (${count(g.key)})`}
-            </Button>
-          ))}
-        </ButtonGroup>
-      </Box>
+              <Box xcss={xcss({ overflowX: 'auto' })}>
+                <ButtonGroup label="Filter by group">
+                  {GROUPS.map((g) => (
+                    <Button key={g.key} isSelected={filter === g.key} onClick={() => setFilter(g.key)}>
+                      {`${g.label} (${count(g.key)})`}
+                    </Button>
+                  ))}
+                </ButtonGroup>
+              </Box>
 
-      <DynamicTable
-        head={head}
-        rows={shown.map(toTableRow)}
-        rowsPerPage={20}
-        isLoading={busy}
-        emptyView={<Text>{filter === 'all' ? 'No open work items in this project.' : 'No work items in this group.'}</Text>}
-      />
-      {truncated && (
-        <Text size="small" color="color.text.subtle">
-          Showing the first 100 open work items in rank order.
-        </Text>
-      )}
-      <Text size="small" color="color.text.subtle">
-        {`Bands: ${BAND_LABEL.agent} ≥ 80 · ${BAND_LABEL.hybrid} 60–79 · ${BAND_LABEL.human} < 60. Search in JQL with nextAiFitScore, nextAiFitBand, nextTpDecision, nextTpLane, nextTpReviewer, nextAdlDelivered, nextAdlRework and nextAdlRunStatus.`}
-      </Text>
+              <DynamicTable
+                head={head}
+                rows={shown.map(toTableRow)}
+                rowsPerPage={20}
+                isLoading={busy}
+                emptyView={<Text>{filter === 'all' ? 'No open work items in this project.' : 'No work items in this group.'}</Text>}
+              />
+              {truncated && (
+                <Text size="small" color="color.text.subtle">
+                  Showing the first 100 open work items in rank order.
+                </Text>
+              )}
+              <Text size="small" color="color.text.subtle">
+                {`Bands: ${BAND_LABEL.agent} ≥ 80 · ${BAND_LABEL.hybrid} 60–79 · ${BAND_LABEL.human} < 60. Search in JQL with nextAiFitScore, nextAiFitBand, nextTpDecision, nextTpLane, nextTpReviewer, nextAdlDelivered, nextAdlRework and nextAdlRunStatus.`}
+              </Text>
+          </Stack>
+        </TabPanel>
+        <TabPanel>
+          <AgentBoard board={res.data.board} />
+        </TabPanel>
+      </Tabs>
     </Stack>
   );
 };

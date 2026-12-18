@@ -24,11 +24,27 @@ export const AgentBrief = () => {
   const [view, setView] = useState<Envelope<BriefView> | null>(null);
   const [posting, setPosting] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [marked, setMarked] = useState(false);
+
+  /** After copying the brief into an agent: record the hand-off for the board. */
+  const mark = async () => {
+    setPosting(true);
+    try {
+      const r = (await invoke('brief.markDispatched')) as Envelope<{ dispatched: boolean }>;
+      setNotice(r.ok ? { ok: true, text: 'Marked as dispatched. The board shows it under Dispatched.' } : { ok: false, text: r.error.message });
+      if (r.ok) setMarked(true);
+    } catch {
+      setNotice({ ok: false, text: "Couldn't mark it as dispatched. Retry." });
+    } finally {
+      setPosting(false);
+    }
+  };
 
   const show = async () => {
     setOpen(true);
     setView(null);
     setNotice(null);
+    setMarked(false);
     try {
       setView((await invoke('brief.get')) as Envelope<BriefView>);
     } catch {
@@ -39,8 +55,13 @@ export const AgentBrief = () => {
   const post = async () => {
     setPosting(true);
     try {
-      const r = (await invoke('brief.post')) as Envelope<{ posted: boolean }>;
-      setNotice(r.ok ? { ok: true, text: 'Added to the work item as a comment.' } : { ok: false, text: r.error.message });
+      const r = (await invoke('brief.post')) as Envelope<{ posted: boolean; dispatched?: boolean }>;
+      setNotice(
+        r.ok
+          ? { ok: true, text: r.data.dispatched ? 'Added to the work item as a comment, and marked as dispatched.' : 'Added to the work item as a comment.' }
+          : { ok: false, text: r.error.message },
+      );
+      if (r.ok && r.data.dispatched) setMarked(true);
     } catch {
       setNotice({ ok: false, text: "Couldn't add the brief as a comment. Retry." });
     } finally {
@@ -98,8 +119,13 @@ export const AgentBrief = () => {
               Close
             </Button>
             {view?.ok && view.data.available && (
-              <Button appearance="primary" onClick={() => void post()} isDisabled={posting || notice?.ok === true}>
-                {notice?.ok ? 'Added' : 'Add to work item'}
+              <Button onClick={() => void mark()} isDisabled={posting || marked}>
+                {marked ? 'Dispatched' : 'Mark as dispatched'}
+              </Button>
+            )}
+            {view?.ok && view.data.available && (
+              <Button appearance="primary" onClick={() => void post()} isDisabled={posting || notice?.text.startsWith('Added') === true}>
+                {notice?.text.startsWith('Added') ? 'Added' : 'Add to work item'}
               </Button>
             )}
           </ModalFooter>

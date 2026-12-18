@@ -13,6 +13,9 @@ import type { DeliveryStats } from '../outcome/domain';
 import type { LaneRecord } from '../outcome/lanes';
 import { lastRun, readRuns, RUNS_PROPERTY_KEY, type Appearance } from '../run/domain';
 import { currentReview, REVIEWS_PROPERTY_KEY } from '../review/domain';
+import { DISPATCH_PROPERTY_KEY } from '../dispatch/domain';
+import { OUTCOME_PROPERTY_KEY } from '../outcome/domain';
+import { buildBoard, type Board, type BoardInput } from '../board/domain';
 
 export type ProjectRow = {
   id: string;
@@ -41,17 +44,23 @@ export type ProjectView = {
   truncated: boolean;
   /** Null when the outcome search failed; the board still shows the rows. */
   outcomes: (DeliveryStats & { truncated: boolean; byLane: LaneRecord[] }) | null;
+  /** The Agent work tab: derived from the same two searches, never stored. */
+  board: Board & { landedTruncated: boolean; landedUnavailable: boolean; dispatchUnavailable: boolean };
 };
 
 type Ctx = { accountId?: string; extension?: { project?: { key?: string; id?: string | number } } };
 type SearchIssue = {
   id: string;
   key: string;
-  fields?: { summary?: string; issuetype?: { name?: string }; status?: { name?: string } };
+  fields?: { summary?: string; issuetype?: { name?: string }; status?: { name?: string; statusCategory?: { key?: string } } };
   properties?: Record<string, unknown>;
 };
 
 const LIMIT = 100;
+/** Recently Done candidates for the Landed column (filtered by the outcome's Done date). */
+const DONE_LIMIT = 50;
+/** Jira returns at most 5 entity properties per search, so the dispatch marker comes from its own search. */
+const PROPS = [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY, RUNS_PROPERTY_KEY, REVIEWS_PROPERTY_KEY, OUTCOME_PROPERTY_KEY];
 
 export function toRow(i: SearchIssue, lanes: LaneRef[] = []): ProjectRow {
   const r = (i.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null;
@@ -94,23 +103,71 @@ const projectKeyOf = (ctx: Ctx) => {
   return typeof k === 'string' && /^[A-Z][A-Z0-9_]{0,9}$/.test(k) ? k : null;
 };
 
+/** One retry on a Jira 5xx, so a passing hiccup doesn't show a column as unavailable. */
+async function retry5xx<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof JiraError && e.status >= 500) return fn();
+    throw e;
+  }
+}
+
+const boardInput = (i: SearchIssue, done: boolean, dispatch?: Map<string, unknown>): BoardInput => ({
+  id: String(i.id),
+  key: i.key,
+  summary: i.fields?.summary ?? '',
+  done,
+  inProgress: i.fields?.status?.statusCategory?.key === 'indeterminate',
+  decision: (i.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null,
+  readiness: (i.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null,
+  outcome: i.properties?.[OUTCOME_PROPERTY_KEY],
+  runs: i.properties?.[RUNS_PROPERTY_KEY],
+  reviews: i.properties?.[REVIEWS_PROPERTY_KEY],
+  dispatch: dispatch?.get(String(i.id)),
+});
+
 async function list(projectKey: string): Promise<ProjectView> {
   const settings = await loadSettings();
   const lanes = settings.lanes.map(toLaneRef);
-  const [issues, outcomes] = await Promise.all([
-    jira.search<SearchIssue>(
-      'user',
-      `project = "${projectKey}" AND statusCategory != Done ORDER BY rank ASC`,
-      ['summary', 'issuetype', 'status'],
-      [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY, RUNS_PROPERTY_KEY, REVIEWS_PROPERTY_KEY],
-      LIMIT,
-    ),
+  // Two searches with their own limits: Done items never push open ones out of the Work items table.
+  const openJql = `project = "${projectKey}" AND statusCategory != Done ORDER BY rank ASC`;
+  const [issues, dispatched, done, outcomes] = await Promise.all([
+    jira.search<SearchIssue>('user', openJql, ['summary', 'issuetype', 'status'], PROPS, LIMIT),
+    // Same query and limit, only the marker: a failure fails closed (the board shows Needs attention).
+    retry5xx(() => jira.search<SearchIssue>('user', openJql, ['summary'], [DISPATCH_PROPERTY_KEY], LIMIT)).catch((e) => {
+      console.log(JSON.stringify({ fn: 'project.dispatch', code: 'ERROR', status: e instanceof JiraError ? e.status : undefined }));
+      return null;
+    }),
+    retry5xx(() =>
+      jira.search<SearchIssue>(
+        'user',
+        `project = "${projectKey}" AND statusCategory = Done AND nextAdlDelivered > 0 ORDER BY updated DESC`,
+        ['summary', 'status'],
+        PROPS,
+        DONE_LIMIT,
+      ),
+    ).catch((e) => {
+        console.log(JSON.stringify({ fn: 'project.done', code: 'ERROR', status: e instanceof JiraError ? e.status : undefined }));
+        return null;
+      }),
     projectDeliveryStats(projectKey, lanes).catch((e) => {
       console.log(JSON.stringify({ fn: 'project.outcomes', code: 'ERROR', status: e instanceof JiraError ? e.status : undefined }));
       return null;
     }),
   ]);
-  return { projectKey, rows: issues.map((i) => toRow(i, lanes)), truncated: issues.length >= LIMIT, outcomes };
+  // Missing dispatch data reads as unreadable (not as "never dispatched"), so no card claims Ready on a guess.
+  const markers = new Map<string, unknown>(
+    dispatched ? dispatched.map((i) => [String(i.id), i.properties?.[DISPATCH_PROPERTY_KEY]]) : issues.map((i) => [String(i.id), 'unavailable']),
+  );
+  const board = buildBoard([...issues.map((i) => boardInput(i, false, markers)), ...(done ?? []).map((i) => boardInput(i, true))], lanes, Date.now());
+  return {
+    projectKey,
+    rows: issues.map((i) => toRow(i, lanes)),
+    truncated: issues.length >= LIMIT,
+    outcomes,
+    board: { ...board, landedTruncated: (done?.length ?? 0) >= DONE_LIMIT, landedUnavailable: done === null, dispatchUnavailable: dispatched === null },
+  };
 }
 
 const fail = (code: string, message: string) => ({ ok: false as const, error: { code, message } });
