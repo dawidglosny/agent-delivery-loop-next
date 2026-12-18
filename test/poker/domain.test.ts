@@ -47,7 +47,7 @@ describe('aggregation fixtures (Task Poker §8.7 + reviewer)', () => {
     expect(r.winner).toBe('agent');
     expect(r.consensusPct).toBe(75);
     expect(r.consensusLabel).toBe('majority');
-    expect(r.suggested).toEqual({ option: 'agent', modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 5, reviewer: 'human' });
+    expect(r.suggested).toEqual({ option: 'agent', modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 5, reviewer: 'human', storyPoints: null });
   });
 
   it('B: agent vs hybrid tie → no winner, split; tier tie goes up; medians snap up', () => {
@@ -62,13 +62,13 @@ describe('aggregation fixtures (Task Poker §8.7 + reviewer)', () => {
     const r = aggregate([human(), human(), human()], S);
     expect(r.winner).toBe('human');
     expect(r.consensusLabel).toBe('strong');
-    expect(r.suggested).toEqual({ option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null });
+    expect(r.suggested).toEqual({ option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null, storyPoints: null });
   });
 
   it('D: a single agent vote', () => {
     const r = aggregate([agent('large', 1_000_000, 10, 'agent')], S);
     expect(r.consensusPct).toBe(100);
-    expect(r.suggested).toEqual({ option: 'agent', modelTier: 'large', tokenBudget: 1_000_000, iterationLimit: 10, reviewer: 'agent' });
+    expect(r.suggested).toEqual({ option: 'agent', modelTier: 'large', tokenBudget: 1_000_000, iterationLimit: 10, reviewer: 'agent', storyPoints: null });
   });
 
   it('E: tier L wins 2×, median 150k → 200k, median 4 → 5', () => {
@@ -261,6 +261,7 @@ describe('session lifecycle', () => {
       tokenBudget: 200_000,
       iterationLimit: 5,
       reviewer: 'agent',
+      storyPoints: null,
       consensusPct: 75,
       voteCount: 4,
       round: 1,
@@ -285,7 +286,7 @@ describe('validation', () => {
   it('AC-02: human drops parameters; agent requires them', () => {
     expect(validateParams({ option: 'human', modelTier: 'large', tokenBudget: 1, reviewer: 'agent' }, S)).toEqual({
       ok: true,
-      value: { option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null },
+      value: { option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null, storyPoints: null },
     });
     const bad: [Record<string, unknown>, string][] = [
       [{ option: 'robot' }, 'option'],
@@ -362,5 +363,19 @@ describe('labels', () => {
     expect(suggestionFromReadiness({ band: 'agent', bandCapped: false })).toEqual({ option: 'agent', text: 'AI-Fit suggests: Agent' });
     expect(suggestionFromReadiness({ band: 'hybrid', bandCapped: true })?.text).toBe('AI-Fit suggests: Hybrid (capped by risk)');
     expect(suggestionFromReadiness({ band: 'human', bandCapped: false })?.option).toBe('human');
+  });
+});
+
+describe('human estimates (planning poker)', () => {
+  it('validates the estimate against the deck', () => {
+    expect(validateParams({ option: 'human', storyPoints: 5 }, S)).toMatchObject({ ok: true, value: { storyPoints: 5 } });
+    expect(validateParams({ option: 'human' }, S)).toMatchObject({ ok: true, value: { storyPoints: null } });
+    expect(validateParams({ option: 'human', storyPoints: 4 }, S)).toMatchObject({ ok: false, error: { field: 'storyPoints' } });
+  });
+  it('suggests the median of human estimates, snapped up to the deck', () => {
+    const v = (sp: number | null): Vote => ({ ...human(), storyPoints: sp });
+    expect(aggregate([v(3), v(5), v(8)], S).suggested.storyPoints).toBe(5);
+    expect(aggregate([v(3), v(5)], S).suggested.storyPoints).toBe(5); // median 4 → 5
+    expect(aggregate([v(null), agent('medium', 200_000, 5)], S).suggested.storyPoints).toBeNull();
   });
 });

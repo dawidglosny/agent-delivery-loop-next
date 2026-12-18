@@ -3,6 +3,7 @@ import ForgeReconciler, {
   Badge,
   Box,
   Button,
+  EmptyState,
   Heading,
   Icon,
   Inline,
@@ -285,6 +286,28 @@ const App = () => {
       return 'Something went wrong. Retry.';
     }
   };
+
+  if (res.data.isEmpty) {
+    const canEdit = res.data.canEdit;
+    return (
+      <>
+        <EmptyState
+          header="Nothing to score yet"
+          description="AI-Fit checks whether an AI agent could pick this work item up: acceptance criteria, scope, context, dependencies and risk. Describe the goal and add acceptance criteria, and the score appears here automatically."
+          width="narrow"
+          headingLevel={3}
+          primaryAction={
+            canEdit ? (
+              <Button appearance="primary" onClick={() => setModal('addCriteria')}>
+                Add acceptance criteria
+              </Button>
+            ) : undefined
+          }
+        />
+        {modal === 'addCriteria' && <AddCriteriaModal onClose={() => setModal(null)} onSubmit={submit('aifit.appendCriteria')} />}
+      </>
+    );
+  }
 
   return (
     <>

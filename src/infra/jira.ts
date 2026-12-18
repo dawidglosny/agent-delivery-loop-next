@@ -60,6 +60,9 @@ export const jira = {
   deleteProperty: (as: As, issueIdOrKey: string, key: string) =>
     call<void>(as, route`/rest/api/3/issue/${issueIdOrKey}/properties/${key}`, { method: 'DELETE' }),
 
+  setFields: (as: As, issueIdOrKey: string, fields: Record<string, unknown>) =>
+    call<void>(as, route`/rest/api/3/issue/${issueIdOrKey}`, { method: 'PUT', body: { fields } }),
+
   setDescription: (as: As, issueIdOrKey: string, description: unknown) =>
     call<void>(as, route`/rest/api/3/issue/${issueIdOrKey}`, { method: 'PUT', body: { fields: { description } } }),
 

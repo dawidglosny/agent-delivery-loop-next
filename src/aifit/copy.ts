@@ -19,6 +19,7 @@ export const BAND_APPEARANCE: Record<Band, LozengeAppearance> = {
 /** Collapsed panel status: "72 · Ready with gaps" (AF-FR-24). */
 export function statusFor(result: StoredResult | null | undefined): { label: string; appearance: LozengeAppearance } {
   if (!result || typeof result.score !== 'number') return { label: 'Not scored', appearance: 'default' };
+  if (result.isEmpty) return { label: 'No description', appearance: 'default' };
   return { label: `${result.score} · ${BAND_LABEL[result.band]}`, appearance: BAND_APPEARANCE[result.band] };
 }
 

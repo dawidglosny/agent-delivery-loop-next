@@ -32,6 +32,7 @@ export type PanelView =
       thresholds: Settings['thresholds'];
       rubricVersion: number;
       aiDraftEnabled: boolean;
+      isEmpty: boolean;
     };
 
 const RESCORE_WINDOW_MS = 10_000;
@@ -80,6 +81,7 @@ async function panelView(issueId: string, context: Ctx, force: boolean): Promise
       thresholds: settings.thresholds,
       rubricVersion: effectiveRubricVersion(settings),
       aiDraftEnabled: settings.aiDraftEnabled,
+      isEmpty: out.isEmpty,
     },
   };
 }

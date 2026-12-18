@@ -6,6 +6,7 @@ import {
   Button,
   ButtonGroup,
   Heading,
+  Icon,
   Inline,
   Label,
   Lozenge,
@@ -18,6 +19,7 @@ import {
   Stack,
   Text,
   Textfield,
+  Tooltip,
   User,
   xcss,
 } from '@forge/react';
@@ -36,12 +38,19 @@ import type { PokerEnvelope } from '../../poker/resolvers';
 import { suggestionFromReadiness } from '../../shared/suggestion';
 import { AgentBrief } from './AgentBrief';
 
-type Params = { option: Option | null; modelTier: ModelTier; tokenBudget: number; iterationLimit: number; reviewer: Reviewer };
+type Params = {
+  option: Option | null;
+  modelTier: ModelTier;
+  tokenBudget: number;
+  iterationLimit: number;
+  reviewer: Reviewer;
+  storyPoints: number | null;
+};
 
-const OPTIONS: { value: Option; label: string; text: string }[] = [
-  { value: 'human', label: 'Human', text: 'Developer builds it. No agent involved.' },
-  { value: 'agent', label: 'Agent', text: 'Agent implements, human reviews the PR.' },
-  { value: 'hybrid', label: 'Hybrid', text: 'Agent drafts, human finishes and reviews.' },
+const OPTIONS: { value: Option; label: string; icon: 'person' | 'ai-agent' | 'people'; text: string }[] = [
+  { value: 'human', label: 'Human', icon: 'person', text: 'A developer builds it. No agent involved. The team estimates in story points.' },
+  { value: 'agent', label: 'Agent', icon: 'ai-agent', text: 'An AI agent implements it end to end; a reviewer checks the pull request.' },
+  { value: 'hybrid', label: 'Hybrid', icon: 'people', text: 'An AI agent drafts it; a developer finishes and reviews.' },
 ];
 const OPTION_LABEL: Record<Option, string> = { human: 'Human', agent: 'Agent', hybrid: 'Hybrid' };
 const TIER_LABEL: Record<ModelTier, string> = { small: 'Small', medium: 'Medium', large: 'Large' };
@@ -59,20 +68,25 @@ const reviewerOptions = [
   { label: 'Another agent reviews the PR', value: 'agent' },
 ];
 
-const card = xcss({
+const pillBase = {
+  paddingBlock: 'space.075',
+  paddingInline: 'space.150',
+  borderRadius: 'border.radius.200',
+  borderStyle: 'solid',
+} as const;
+const pill = xcss({
+  ...pillBase,
   borderWidth: 'border.width',
-  borderStyle: 'solid',
   borderColor: 'color.border',
-  borderRadius: 'border.radius.200',
-  width: '100%',
+  backgroundColor: 'elevation.surface',
+  ':hover': { backgroundColor: 'elevation.surface.hovered' },
 });
-const cardSelected = xcss({
+const pillSelected = xcss({
+  ...pillBase,
   borderWidth: 'border.width.selected',
-  borderStyle: 'solid',
   borderColor: 'color.border.selected',
-  borderRadius: 'border.radius.200',
   backgroundColor: 'color.background.selected',
-  width: '100%',
+  ':hover': { backgroundColor: 'color.background.selected.hovered' },
 });
 const shareBox = xcss({ width: '120px' });
 
@@ -82,41 +96,75 @@ const paramsFrom = (v: Partial<Vote> | null | undefined, fallbackOption: Option 
   tokenBudget: v?.tokenBudget || DEFAULT_AGENT_VOTE.tokenBudget,
   iterationLimit: v?.iterationLimit || DEFAULT_AGENT_VOTE.iterationLimit,
   reviewer: (v?.reviewer as Reviewer | null | undefined) ?? DEFAULT_AGENT_VOTE.reviewer,
+  storyPoints: (v?.storyPoints as number | null | undefined) ?? null,
 });
 
 const payloadOf = (p: Params) =>
-  p.option === 'human' || !p.option
+  !p.option
     ? { option: p.option }
+    : p.option === 'human'
+    ? { option: p.option, storyPoints: p.storyPoints }
     : { option: p.option, modelTier: p.modelTier, tokenBudget: p.tokenBudget, iterationLimit: p.iterationLimit, reviewer: p.reviewer };
 
 // ---------- building blocks
 
-const OptionCards = ({ value, onChange, disabled }: { value: Option | null; onChange: (o: Option) => void; disabled?: boolean }) => (
-  <Inline space="space.100" shouldWrap>
-    {OPTIONS.map((o) => (
-      <Box key={o.value} xcss={xcss({ minWidth: '140px', flexGrow: 1 })}>
-        <Pressable
-          xcss={value === o.value ? cardSelected : card}
-          padding="space.150"
-          isDisabled={disabled}
-          onClick={() => onChange(o.value)}
-        >
-          <Stack space="space.050">
-            <Inline spread="space-between">
-              <Text weight="bold">{o.label}</Text>
-              {value === o.value && <Lozenge appearance="inprogress">Selected</Lozenge>}
+/** Compact delivery picker: icon buttons, the description in a tooltip. */
+const OptionCards = ({
+  value,
+  onChange,
+  disabled,
+  label = 'Who builds it?',
+}: {
+  value: Option | null;
+  onChange: (o: Option) => void;
+  disabled?: boolean;
+  label?: string;
+}) => (
+  <Stack space="space.075">
+    <Text size="small" weight="medium">
+      {label}
+    </Text>
+    <Inline space="space.100" shouldWrap>
+      {OPTIONS.map((o) => (
+        <Tooltip key={o.value} content={o.text}>
+          <Pressable
+            xcss={value === o.value ? pillSelected : pill}
+            isDisabled={disabled}
+            onClick={() => onChange(o.value)}
+          >
+            <Inline space="space.075" alignBlock="center">
+              <Icon glyph={o.icon} label="" color={value === o.value ? 'color.icon.selected' : 'color.icon'} />
+              <Text weight="medium" color={value === o.value ? 'color.text.selected' : 'color.text'}>
+                {o.label}
+              </Text>
             </Inline>
-            <Text size="small" color="color.text.subtle">
-              {o.text}
-            </Text>
-          </Stack>
-        </Pressable>
-      </Box>
-    ))}
-  </Inline>
+          </Pressable>
+        </Tooltip>
+      ))}
+    </Inline>
+  </Stack>
+);
+
+/** Planning poker for human work: pick a card; pick it again to clear. */
+const EstimatePicker = ({ value, onChange, disabled }: { value: number | null; onChange: (n: number | null) => void; disabled?: boolean }) => (
+  <Stack space="space.075">
+    <Text size="small" weight="medium">
+      Estimate (story points)
+    </Text>
+    <Inline space="space.075" shouldWrap>
+      {SETTINGS.storyPointDeck.map((n) => (
+        <Button key={n} isSelected={value === n} isDisabled={disabled} onClick={() => onChange(value === n ? null : n)}>
+          {String(n)}
+        </Button>
+      ))}
+    </Inline>
+  </Stack>
 );
 
 const ParamsEditor = ({ p, onChange, disabled }: { p: Params; onChange: (p: Params) => void; disabled?: boolean }) => {
+  if (p.option === 'human') {
+    return <EstimatePicker value={p.storyPoints} onChange={(n) => onChange({ ...p, storyPoints: n })} disabled={disabled} />;
+  }
   if (p.option !== 'agent' && p.option !== 'hybrid') return null;
   return (
     <Stack space="space.150">
@@ -190,13 +238,22 @@ const ReadinessLine = ({ r }: { r: SessionView['readiness'] }) =>
     </Inline>
   ) : (
     <Text size="small" color="color.text.subtle">
-      AI-Fit hasn't scored this work item yet.
+      No AI-Fit score yet. Add a description and acceptance criteria first.
     </Text>
   );
 
-const paramsText = (v: { option: Option; modelTier: ModelTier | null; tokenBudget: number; iterationLimit: number; reviewer: Reviewer | null }) =>
+const paramsText = (v: {
+  option: Option;
+  modelTier: ModelTier | null;
+  tokenBudget: number;
+  iterationLimit: number;
+  reviewer: Reviewer | null;
+  storyPoints?: number | null;
+}) =>
   v.option === 'human' || !v.modelTier
-    ? 'No agent'
+    ? typeof v.storyPoints === 'number'
+      ? `${v.storyPoints} story points`
+      : 'No agent · no estimate'
     : `${TIER_LABEL[v.modelTier]} · ≤ ${formatTokens(v.tokenBudget)} tokens · ${v.iterationLimit} iterations · ${v.reviewer === 'agent' ? 'AI review' : 'Human review'}`;
 
 // ---------- main component
@@ -272,6 +329,7 @@ export const PokerSession = () => {
         tokenBudget: sug.tokenBudget || DEFAULT_AGENT_VOTE.tokenBudget,
         iterationLimit: sug.iterationLimit || DEFAULT_AGENT_VOTE.iterationLimit,
         reviewer: sug.reviewer ?? DEFAULT_AGENT_VOTE.reviewer,
+        storyPoints: sug.storyPoints ?? null,
       });
       setNote('');
     }
@@ -368,8 +426,7 @@ export const PokerSession = () => {
         {Notice}
         {canAct ? (
           <Stack space="space.150">
-            <Text weight="medium">Your delegation vote</Text>
-            <OptionCards value={draft.option} onChange={(o) => vote({ ...draft, option: o })} disabled={busy} />
+            <OptionCards label="Your vote: who builds it?" value={draft.option} onChange={(o) => vote({ ...draft, option: o })} disabled={busy} />
             <ParamsEditor p={draft} onChange={vote} disabled={busy} />
           </Stack>
         ) : (
@@ -398,7 +455,7 @@ export const PokerSession = () => {
           </Text>
         )}
         <Text size="small" color="color.text.subtle">
-          The decision, model tier, budget and reviewer are saved to the work item after finalize.
+          After finalize, the decision is saved on the work item: the agent setup, or the estimate when a human builds it.
         </Text>
       </Stack>
     );
@@ -435,6 +492,19 @@ export const PokerSession = () => {
             </Inline>
           ))}
         </Stack>
+        {r.suggested.storyPoints !== null && (
+          <Inline space="space.100" alignBlock="center" shouldWrap>
+            <Text size="small" weight="medium">
+              Human estimates
+            </Text>
+            {(s.votes ?? [])
+              .filter((v) => v.option === 'human' && typeof v.storyPoints === 'number')
+              .map((v) => (
+                <Badge key={v.voterId}>{v.storyPoints as number}</Badge>
+              ))}
+            <Text size="small" color="color.text.subtle">{`→ suggested ${r.suggested.storyPoints} SP`}</Text>
+          </Inline>
+        )}
         {aiFit && (
           <SectionMessage appearance="discovery">
             <Text>{aiFit.text}</Text>
@@ -455,7 +525,7 @@ export const PokerSession = () => {
         {canFacilitate && final ? (
           <Stack space="space.150">
             <Heading size="xsmall">Suggested decision</Heading>
-            <OptionCards value={final.option} onChange={(o) => setFinal({ ...final, option: o })} disabled={busy} />
+            <OptionCards label="Who builds it?" value={final.option} onChange={(o) => setFinal({ ...final, option: o })} disabled={busy} />
             {!final.option && (
               <Text size="small" color="color.text.danger">
                 It's a tie. Pick the option.

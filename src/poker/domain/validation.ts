@@ -11,6 +11,7 @@ export type VoteInput = {
   tokenBudget?: unknown;
   iterationLimit?: unknown;
   reviewer?: unknown;
+  storyPoints?: unknown;
 };
 
 export type DelegationParams = {
@@ -19,6 +20,7 @@ export type DelegationParams = {
   tokenBudget: number;
   iterationLimit: number;
   reviewer: Reviewer | null;
+  storyPoints: number | null;
 };
 
 /**
@@ -31,7 +33,11 @@ export function validateParams(input: VoteInput, s: PokerSettings): Outcome<Dele
     return fail('VALIDATION', 'Choose Human, Agent or Hybrid.', 'option');
   }
   if (option === 'human') {
-    return ok({ option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null });
+    const sp = input.storyPoints;
+    if (sp !== undefined && sp !== null && (typeof sp !== 'number' || !s.storyPointDeck.includes(sp))) {
+      return fail('VALIDATION', 'Pick an estimate from the deck.', 'storyPoints');
+    }
+    return ok({ option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null, storyPoints: (sp as number | null | undefined) ?? null });
   }
   if (typeof input.modelTier !== 'string' || !s.modelTiers.includes(input.modelTier as ModelTier)) {
     return fail('VALIDATION', 'Choose a model tier.', 'modelTier');
@@ -51,6 +57,7 @@ export function validateParams(input: VoteInput, s: PokerSettings): Outcome<Dele
     tokenBudget: input.tokenBudget,
     iterationLimit: input.iterationLimit,
     reviewer: input.reviewer as Reviewer,
+    storyPoints: null,
   });
 }
 

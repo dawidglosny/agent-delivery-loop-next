@@ -9,6 +9,8 @@ export type DecisionProperty = {
   tokenBudget: number;
   iterationLimit: number;
   reviewer: Reviewer | null;
+  /** Team estimate when a human builds it (absent in older properties). */
+  storyPoints?: number | null;
   consensusPct: number;
   voteCount: number;
   round: number;
@@ -29,6 +31,7 @@ export function toProperty(d: Decision, status: 'decided' | 'voting' = 'decided'
     tokenBudget: human ? 0 : d.tokenBudget,
     iterationLimit: human ? 0 : d.iterationLimit,
     reviewer: human ? null : d.reviewer,
+    storyPoints: human ? (d.storyPoints ?? null) : null,
     consensusPct: d.consensusPct,
     voteCount: d.voteCount,
     round: d.round,
@@ -42,8 +45,13 @@ const TIER_SHORT: Record<ModelTier, string> = { small: 'S', medium: 'M', large: 
 const OPTION_LABEL: Record<Option, string> = { human: 'Human', agent: 'Agent', hybrid: 'Hybrid' };
 
 /** "Agent · M · AI review", "Hybrid · L · Human review" or "Human" (TP-FR-41, IA-FR-05). */
-export function decisionLabel(d: Pick<DecisionProperty, 'option' | 'modelTier' | 'reviewer'>, withReviewer = true): string {
-  if (d.option === 'human' || !d.modelTier) return OPTION_LABEL[d.option];
+export function decisionLabel(
+  d: Pick<DecisionProperty, 'option' | 'modelTier' | 'reviewer'> & { storyPoints?: number | null },
+  withReviewer = true,
+): string {
+  if (d.option === 'human' || !d.modelTier) {
+    return typeof d.storyPoints === 'number' ? `${OPTION_LABEL[d.option]} · ${d.storyPoints} SP` : OPTION_LABEL[d.option];
+  }
   const base = `${OPTION_LABEL[d.option]} · ${TIER_SHORT[d.modelTier]}`;
   if (!withReviewer || !d.reviewer) return base;
   return `${base} · ${d.reviewer === 'agent' ? 'AI review' : 'Human review'}`;

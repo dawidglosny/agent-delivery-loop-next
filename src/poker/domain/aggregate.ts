@@ -32,6 +32,14 @@ export function consensusLabel(pct: number, isTie: boolean, s: PokerSettings): C
   return 'split';
 }
 
+/** Median of the human estimates, snapped up to the deck; null when nobody estimated. */
+export function storyPointsOf(votes: Vote[], s: PokerSettings): number | null {
+  const points = votes
+    .filter((v) => v.option === 'human' && typeof v.storyPoints === 'number')
+    .map((v) => v.storyPoints as number);
+  return points.length ? snapUp(median(points), s.storyPointDeck) : null;
+}
+
 /** TP-FR-21..23, plus the reviewer (IA-FR-02: most frequent, a tie goes to human). */
 export function aggregate(votes: Vote[], s: PokerSettings): Result {
   const distribution: Record<Option, number> = { human: 0, agent: 0, hybrid: 0 };
@@ -66,6 +74,7 @@ export function aggregate(votes: Vote[], s: PokerSettings): Result {
       tokenBudget: delegated.length ? snapUp(median(delegated.map((v) => v.tokenBudget)), s.tokenBudgets) : 0,
       iterationLimit: delegated.length ? snapUp(median(delegated.map((v) => v.iterationLimit)), s.iterationLimits) : 0,
       reviewer,
+      storyPoints: storyPointsOf(votes, s),
     },
   };
 }

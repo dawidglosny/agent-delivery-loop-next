@@ -71,6 +71,7 @@ modules:
         - { path: tokenBudget, type: number, searchAlias: tpTokenBudget }
         - { path: iterationLimit, type: number, searchAlias: tpIterationLimit }
         - { path: reviewer, type: string, searchAlias: tpReviewer }
+        - { path: storyPoints, type: number, searchAlias: tpStoryPoints }
         - { path: consensusPct, type: number, searchAlias: tpConsensus }
         - { path: decidedAt, type: date, searchAlias: tpDecidedAt }
     - key: delivery-outcome-index

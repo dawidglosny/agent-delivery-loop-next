@@ -24,6 +24,7 @@ import { toSessionView, type ReadinessSummary, type SessionView } from './domain
 import * as store from './store';
 import { getReadiness } from '../shared/readiness';
 import { jira, JiraError } from '../infra/jira';
+import { loadSettings } from '../infra/store';
 
 export type PokerEnvelope<T> = { ok: true; data: T } | { ok: false; error: { code: ErrorCode; message: string; field?: string } };
 
@@ -98,7 +99,8 @@ const isError = (x: Loaded | PokerEnvelope<never>): x is PokerEnvelope<never> =>
 
 async function readiness(issueId: string): Promise<ReadinessSummary> {
   const r = await getReadiness(issueId, 'stored', 'user').catch(() => null);
-  return r ? { score: r.score, band: r.band, bandCapped: r.bandCapped, gapCount: r.gapCount } : null;
+  // An empty work item has no meaningful score (the AI-Fit panel shows an empty state).
+  return r && !r.isEmpty ? { score: r.score, band: r.band, bandCapped: r.bandCapped, gapCount: r.gapCount } : null;
 }
 
 async function view(l: Loaded, session: Session | null, votes?: Vote[]): Promise<PokerEnvelope<SessionView>> {
@@ -219,6 +221,16 @@ export function registerPokerResolvers(resolver: Resolver) {
     }
     const s = markDecided(l.session!, decision, l.now);
     await store.putSession(s);
+    // A human estimate goes to the story points field too, when one is configured.
+    if (decision.option === 'human' && typeof decision.storyPoints === 'number') {
+      const fieldId = (await loadSettings()).storyPointsFieldId;
+      if (fieldId) {
+        await jira
+          .setFields('user', l.issueId, { [fieldId]: decision.storyPoints })
+          .then(() => console.log(JSON.stringify({ fn: 'poker.finalize', code: 'STORY_POINTS_WRITTEN' })))
+          .catch((e) => console.log(JSON.stringify({ fn: 'poker.finalize', code: 'STORY_POINTS_FAILED', status: e instanceof JiraError ? e.status : undefined })));
+      }
+    }
     return view(l, s, l.votes);
   });
 

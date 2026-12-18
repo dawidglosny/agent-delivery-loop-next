@@ -115,4 +115,5 @@ export type ScoreResult = {
   truncated: boolean;
 };
 
-export type StoredResult = ScoreResult & { scoredAt: string };
+/** `isEmpty`: no description and no acceptance criteria (the panel shows an empty state). */
+export type StoredResult = ScoreResult & { scoredAt: string; isEmpty?: boolean };

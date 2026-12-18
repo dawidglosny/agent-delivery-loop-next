@@ -14,6 +14,8 @@ export type Vote = {
   tokenBudget: number; // 0 for human
   iterationLimit: number; // 0 for human
   reviewer: Reviewer | null; // null for human
+  /** Planning poker estimate, only for human votes; null when the voter skipped it. */
+  storyPoints?: number | null;
 };
 
 export type ConsensusLabel = 'strong' | 'majority' | 'split';
@@ -30,6 +32,8 @@ export type Result = {
     tokenBudget: number;
     iterationLimit: number;
     reviewer: Reviewer | null;
+    /** Median of the human estimates, snapped up to the deck. */
+    storyPoints: number | null;
   };
 };
 
@@ -39,6 +43,7 @@ export type Decision = {
   tokenBudget: number;
   iterationLimit: number;
   reviewer: Reviewer | null;
+  storyPoints?: number | null;
   note: string;
   consensusPct: number;
   voteCount: number;
@@ -74,6 +79,8 @@ export type PokerSettings = {
   consensusStrong: number;
   consensusMajority: number;
   maxParticipants: number;
+  /** Planning poker deck for human estimates. */
+  storyPointDeck: number[];
 };
 
 export const DEFAULT_POKER_SETTINGS: PokerSettings = {
@@ -84,6 +91,7 @@ export const DEFAULT_POKER_SETTINGS: PokerSettings = {
   consensusStrong: 80,
   consensusMajority: 50,
   maxParticipants: 20,
+  storyPointDeck: [1, 2, 3, 5, 8, 13, 21],
 };
 
 /** Defaults when a user first picks Agent or Hybrid (TP-FR-12, IA-FR-01). */
