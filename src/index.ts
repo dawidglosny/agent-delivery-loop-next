@@ -7,6 +7,7 @@ import { onIssueDeleted, registerPokerResolvers } from './poker/resolvers';
 import { registerProjectResolvers } from './project/resolvers';
 import { registerAdminResolvers } from './admin/resolvers';
 import { registerBriefResolvers } from './brief/resolvers';
+import { registerRunResolvers } from './run/resolvers';
 import { DECISION_PROPERTY_KEY, statusLozenge, type DecisionProperty } from './poker/domain/property';
 import * as pokerStore from './poker/store';
 import { statusFor } from './aifit/copy';
@@ -20,6 +21,7 @@ registerPokerResolvers(resolverDef);
 registerProjectResolvers(resolverDef);
 registerAdminResolvers(resolverDef);
 registerBriefResolvers(resolverDef);
+registerRunResolvers(resolverDef);
 export const resolver = resolverDef.getDefinitions();
 
 type DynamicPropsPayload = { extension?: { issue?: { id?: string | number } } };

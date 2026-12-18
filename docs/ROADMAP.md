@@ -21,7 +21,7 @@ Today "agent" is a single option. Real teams split work by risk and specialty, w
 
 ## Then: closed-loop reporting and review gates
 
-- **Structured run results.** Agents or orchestrators report a typed result — status (`completed`, `failed`, `timeout`, `stalled`, `needs-input`), summary, touched files, pull request — into an *Agent run* view next to the decision.
+- **Structured run results.** Agents or orchestrators report a typed result — status (`completed`, `failed`, `timeout`, `stalled`, `needs-input`), summary, touched files, pull request — into an *Agent run* view next to the decision. *Status: done (first version). A person with Edit permission records what the agent reported back, in an Agent run section under an agent or hybrid decision; pasting the brief's Report back fills the form. Results live in `next.adl.runs` (up to 10 runs, size-capped, the oldest dropped first), belong to the decision they were recorded for, and are labelled as the agent's own report, not a review sign-off. The latest status is searchable as `nextAdlRunStatus`, shown on the board and mentioned by the Rovo delegation action. Pull request links must be https and are never fetched. Agents writing results directly comes with the pull-based tools (Later).*
 - **Review sign-off as a first-class step.** Tie pull requests to the decision and record the reviewer's approval, so rework is measured explicitly instead of inferred from reopened statuses.
 - **The board as a state machine.** Columns that mirror agent work — *Ready for agent → Dispatched → In review → Landed / Rework* — with swimlanes per lane.
 

@@ -16,9 +16,10 @@ The app runs entirely on Atlassian's Forge platform ("Runs on Atlassian"). It ha
 | Task Poker sessions: state, round, facilitator and participant **Atlassian account IDs** | Forge storage | To run a voting session |
 | Task Poker votes: voter **Atlassian account ID**, chosen option and parameters | Forge storage | To count and reveal votes |
 | Task Poker decision: option, parameters, consensus, note, **account ID of the person who finalised it**, timestamp | Jira issue property `next.taskpoker.decision` | To record the team's decision on the work item |
+| Agent run results: status, summary, files touched, pull request link, gate results, open questions, **account ID of the person who recorded it**, timestamp (up to 10 runs per work item) | Jira issue property `next.adl.runs` | To show what the agent reported back, next to the decision |
 | App settings (thresholds, weights, field choices) | Forge storage | To configure scoring |
 
-The app does **not** store names, email addresses or avatars. Atlassian renders those from the account ID. The app reads work item text (summary, description, labels and links) only to compute the score. It does not copy that text into storage or write it to logs.
+The app does **not** store names, email addresses or avatars. Atlassian renders those from the account ID. The app reads work item text (summary, description, labels and links) only to compute the score. It does not copy that text into storage or write it to logs. Run results are text a person enters or pastes; they are stored only in the work item property and never logged. The app does not open or fetch the pull request link.
 
 ## What the app changes in Jira
 

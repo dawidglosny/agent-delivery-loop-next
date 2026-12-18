@@ -39,6 +39,7 @@ import type { SessionView } from '../../poker/domain/view';
 import type { LaneEvidenceView, PokerEnvelope } from '../../poker/resolvers';
 import { suggestionFromReadiness } from '../../shared/suggestion';
 import { AgentBrief } from './AgentBrief';
+import { AgentRun } from './AgentRun';
 
 type Params = {
   option: Option | null;
@@ -789,6 +790,7 @@ export const PokerSession = () => {
         </SectionMessage>
       )}
       {d && d.option !== 'human' && routable && <AgentBrief />}
+      {d && d.option !== 'human' && <AgentRun decidedAt={d.decidedAt} />}
       {Notice}
       {canFacilitate && (
         <Inline space="space.100">

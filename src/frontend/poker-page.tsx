@@ -39,7 +39,17 @@ const TIER = { small: 'S', medium: 'M', large: 'L' } as const;
 
 const LANE_HOLD: Record<string, string> = { unknown: 'Unknown lane', changed: 'Lane changed', blocked: 'Blocked' };
 
-const DecisionCell = ({ d, lane, risk }: { d: ProjectRow['decision']; lane: ProjectRow['laneState']; risk: string | null }) => {
+const DecisionCell = ({
+  d,
+  lane,
+  risk,
+  run,
+}: {
+  d: ProjectRow['decision'];
+  lane: ProjectRow['laneState'];
+  risk: string | null;
+  run: ProjectRow['lastRun'];
+}) => {
   if (!d) return <Text color="color.text.subtle">Not decided</Text>;
   if (d.status !== 'decided') return <Lozenge appearance="inprogress">Voting</Lozenge>;
   const laneName = lane?.name ?? d.lane ?? null;
@@ -59,6 +69,11 @@ const DecisionCell = ({ d, lane, risk }: { d: ProjectRow['decision']; lane: Proj
       {!hold && risk && (
         <Tooltip content={risk}>
           <Lozenge appearance="moved">Risky</Lozenge>
+        </Tooltip>
+      )}
+      {run && (
+        <Tooltip content="Last agent run, as the agent reported it (not verified).">
+          <Lozenge appearance={run.appearance}>{`Run: ${run.label}`}</Lozenge>
         </Tooltip>
       )}
     </Inline>
@@ -189,7 +204,7 @@ const toTableRow = (r: ProjectRow) => ({
     },
     { key: r.score ?? -1, content: <ScoreCell r={r} /> },
     { key: r.gapCount, content: <GapsCell r={r} /> },
-    { key: r.decision?.option ?? '', content: <DecisionCell d={r.decision} lane={r.laneState} risk={r.riskWarning ?? null} /> },
+    { key: r.decision?.option ?? '', content: <DecisionCell d={r.decision} lane={r.laneState} risk={r.riskWarning ?? null} run={r.lastRun ?? null} /> },
     {
       key: r.decision?.reviewer ?? '',
       content:
@@ -327,7 +342,7 @@ const App = () => {
         </Text>
       )}
       <Text size="small" color="color.text.subtle">
-        {`Bands: ${BAND_LABEL.agent} ≥ 80 · ${BAND_LABEL.hybrid} 60–79 · ${BAND_LABEL.human} < 60. Search in JQL with nextAiFitScore, nextAiFitBand, nextTpDecision, nextTpLane, nextTpReviewer, nextAdlDelivered and nextAdlRework.`}
+        {`Bands: ${BAND_LABEL.agent} ≥ 80 · ${BAND_LABEL.hybrid} 60–79 · ${BAND_LABEL.human} < 60. Search in JQL with nextAiFitScore, nextAiFitBand, nextTpDecision, nextTpLane, nextTpReviewer, nextAdlDelivered, nextAdlRework and nextAdlRunStatus.`}
       </Text>
     </Stack>
   );

@@ -11,6 +11,7 @@ import { hashAccount, loadSettings, takeRateLimit } from '../infra/store';
 import { projectDeliveryStats } from '../outcome/service';
 import type { DeliveryStats } from '../outcome/domain';
 import type { LaneRecord } from '../outcome/lanes';
+import { lastRun, readRuns, RUNS_PROPERTY_KEY, type Appearance } from '../run/domain';
 
 export type ProjectRow = {
   id: string;
@@ -28,6 +29,8 @@ export type ProjectRow = {
   laneState: { status: LaneStatus; name: string | null; reason: string | null } | null;
   /** A risky item in an autonomous lane: a warning only (the guard allowed it, e.g. with a human reviewer). */
   riskWarning: string | null;
+  /** Latest agent run of the current decision (self-reported); null when none. */
+  lastRun: { label: string; appearance: Appearance } | null;
   group: Group;
 };
 
@@ -70,8 +73,16 @@ export function toRow(i: SearchIssue, lanes: LaneRef[] = []): ProjectRow {
       : null,
     laneState: ls ? { status: ls.status, name: ls.lane?.name ?? null, reason: ls.reason } : null,
     riskWarning: ls?.status === 'ok' ? laneRiskWarning(ls.lane, toGuardReadiness(r), d?.reviewer) : null,
+    lastRun: lastRunOf(i.properties?.[RUNS_PROPERTY_KEY], d),
     group: groupOf({ key: i.key, summary, readiness: r, decision: d, laneState: ls }),
   };
+}
+
+function lastRunOf(raw: unknown, d: DecisionProperty | null): ProjectRow['lastRun'] {
+  if (d?.status !== 'decided') return null;
+  const r = readRuns(raw);
+  const last = r.ok ? lastRun(r.runs, d.decidedAt) : null;
+  return last ? { label: last.label, appearance: last.appearance } : null;
 }
 
 const projectKeyOf = (ctx: Ctx) => {
@@ -87,7 +98,7 @@ async function list(projectKey: string): Promise<ProjectView> {
       'user',
       `project = "${projectKey}" AND statusCategory != Done ORDER BY rank ASC`,
       ['summary', 'issuetype', 'status'],
-      [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY],
+      [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY, RUNS_PROPERTY_KEY],
       LIMIT,
     ),
     projectDeliveryStats(projectKey, lanes).catch((e) => {

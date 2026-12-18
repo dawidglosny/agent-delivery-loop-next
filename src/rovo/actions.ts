@@ -8,6 +8,7 @@ import { briefFor } from '../brief/service';
 import { candidatesText, decisionText, readinessText, type Candidate } from './format';
 import { decisionLaneState, toLaneRef } from '../poker/domain/lanes';
 import { loadSettings } from '../infra/store';
+import { latestRunText, RUNS_PROPERTY_KEY } from '../run/domain';
 
 const KEY = /^[A-Z][A-Z0-9_]{0,9}-\d{1,9}$/;
 const PROJECT = /^[A-Z][A-Z0-9_]{0,9}$/;
@@ -42,6 +43,7 @@ export async function rovoGetDelegation(payload: { issueKey?: unknown }) {
     const issue = await jira.getIssue<{ properties?: Record<string, unknown> }>('user', key, ['summary'], [
       DECISION_PROPERTY_KEY,
       RESULT_PROPERTY_KEY,
+      RUNS_PROPERTY_KEY,
     ]);
     const d = (issue.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null;
     const r = (issue.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null;
@@ -51,6 +53,8 @@ export async function rovoGetDelegation(payload: { issueKey?: unknown }) {
     if (d?.note) lines.push(`Note: ${d.note}`);
     if (d?.status === 'decided') lines.push(`Decided ${d.decidedAt.slice(0, 10)} after ${d.voteCount} vote(s) in round ${d.round}.`);
     if (r) lines.push(`AI-Fit ${r.score}/100 (${r.band}).`);
+    const run = d?.status === 'decided' ? latestRunText(issue.properties?.[RUNS_PROPERTY_KEY], d.decidedAt) : null;
+    if (run) lines.push(run);
     if (!d) lines.push('Run Task Poker on the work item to record a decision.');
     return lines.join('\n');
   } catch (e) {

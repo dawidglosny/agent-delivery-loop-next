@@ -86,6 +86,11 @@ modules:
         - { path: reworkCount, type: number, searchAlias: nextAdlRework }
         - { path: aiFitScore, type: number, searchAlias: nextAdlAiFitAtStart }
         - { path: firstDoneAt, type: date, searchAlias: nextAdlFirstDoneAt }
+    - key: agent-run-index
+      entityType: issue
+      propertyKey: next.adl.runs
+      values:
+        - { path: latestStatus, type: string, searchAlias: nextAdlRunStatus }
 
   trigger:
     - key: issue-events
