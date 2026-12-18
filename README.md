@@ -92,3 +92,7 @@ test/             unit tests and golden fixtures
 ```
 
 After an intended rubric change, bump `RUBRIC_CODE_VERSION` in `src/aifit/engine/settings.ts`, run `npx vitest run -u` and review the JSON diff in `test/aifit/golden/`.
+
+## Privacy
+
+See [PRIVACY.md](PRIVACY.md) for what the app stores and how to remove it.

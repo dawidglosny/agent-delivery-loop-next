@@ -1,0 +1,39 @@
+# Privacy Policy — Agent Delivery Loop
+
+_Last updated: 18 December 2026_
+
+Agent Delivery Loop is an Atlassian Forge app for Jira. It scores how ready a work item is for an AI coding agent (AI-Fit) and lets a team vote on who should deliver it (Task Poker). This policy explains what data the app handles.
+
+## Where data lives
+
+The app runs entirely on Atlassian's Forge platform ("Runs on Atlassian"). It has no servers of its own and sends no data outside Atlassian. Nothing is shared with third parties, and nothing is used for advertising or analytics.
+
+## What the app stores
+
+| Data | Where | Why |
+|---|---|---|
+| AI-Fit score, criteria results and gap list for each work item | Jira issue property `aifit.result` | To show readiness in the panel, the board and JQL |
+| Task Poker sessions: state, round, facilitator and participant **Atlassian account IDs** | Forge storage | To run a voting session |
+| Task Poker votes: voter **Atlassian account ID**, chosen option and parameters | Forge storage | To count and reveal votes |
+| Task Poker decision: option, parameters, consensus, note, **account ID of the person who finalised it**, timestamp | Jira issue property `taskpoker.decision` | To record the team's decision on the work item |
+| App settings (thresholds, weights, field choices) | Forge storage | To configure scoring |
+
+The app does **not** store names, email addresses or avatars. Atlassian renders those from the account ID. The app reads work item text (summary, description, labels and links) only to compute the score. It does not copy that text into storage or write it to logs.
+
+## What the app changes in Jira
+
+The app edits a work item only when a user asks it to. Adding acceptance criteria appends them to the description. Linking a design adds a remote link. The admin "Create demo work items" button creates six example items. These actions run with the permissions of the user who performs them.
+
+## Retention and deletion
+
+- Data is kept while the app is installed.
+- Deleting a work item deletes its Task Poker session and votes.
+- "Cancel and clear decision" in Task Poker removes the decision property.
+- Uninstalling the app removes all Forge storage data, as the Forge platform does for every app.
+- Jira issue properties stay on the work item until the item is deleted.
+
+To request access to, or deletion of, data linked to your account ID, use the support contact listed on the app's installation page.
+
+## Changes
+
+If this policy changes, the date at the top will be updated.
