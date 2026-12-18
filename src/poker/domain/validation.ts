@@ -1,4 +1,5 @@
 import type { LaneMode } from '../../aifit/engine/types';
+import { finalizeGuard } from './gate';
 import { laneGuard, type GuardReadiness, type LaneRef } from './lanes';
 import { fail, ok, type ModelTier, type Option, type Outcome, type PokerSettings, type Reviewer } from './types';
 
@@ -17,8 +18,12 @@ export type VoteInput = {
   lane?: unknown;
 };
 
-/** Lanes from the admin settings and the work item's readiness, both read on the server. */
-export type LaneContext = { lanes: LaneRef[]; readiness: GuardReadiness };
+/**
+ * Lanes from the admin settings and the work item's readiness, both read on the server.
+ * At finalize `readiness` is the fresh result and `seen` the stored one the voters saw,
+ * so the guard runs on fresh data and says when the score changed since the vote.
+ */
+export type LaneContext = { lanes: LaneRef[]; readiness: GuardReadiness; seen?: GuardReadiness };
 const NO_LANES: LaneContext = { lanes: [], readiness: null };
 
 export type DelegationParams = {
@@ -78,7 +83,8 @@ export function validateParams(input: VoteInput, s: PokerSettings, ctx: LaneCont
   } else if (ctx.lanes.length > 0) {
     return fail('VALIDATION', 'Choose a lane.', 'lane');
   }
-  const guard = laneGuard({ option: option as Option, lane, reviewer: input.reviewer as Reviewer, readiness: ctx.readiness });
+  const who = { option: option as Option, lane, reviewer: input.reviewer as Reviewer };
+  const guard = ctx.seen === undefined ? laneGuard({ ...who, readiness: ctx.readiness }) : finalizeGuard({ ...who, stored: ctx.seen, fresh: ctx.readiness });
   if (!guard.ok) return fail('VALIDATION', guard.reason, 'reviewer');
   return ok({
     option: option as Option,

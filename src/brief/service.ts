@@ -1,19 +1,22 @@
 // Loads what the agent brief needs from Jira and posts it as a comment.
 import { extractAdf } from '../aifit/engine/adf';
 import type { AdfNode } from '../aifit/engine/types';
-import { fieldText, mapIssueLinks, RESULT_PROPERTY_KEY, storedResult, type JiraIssue, type JiraRemoteLink } from '../aifit/inputs';
+import { fieldText, mapIssueLinks, type JiraIssue, type JiraRemoteLink } from '../aifit/inputs';
 import { DECISION_PROPERTY_KEY, type DecisionProperty } from '../poker/domain/property';
 import { jira, type As } from '../infra/jira';
 import { loadSettings } from '../infra/store';
 import { buildBrief, type Brief } from './domain';
 import { toLaneRef } from '../poker/domain/lanes';
+import { gateReadiness } from '../shared/readiness';
 
 export async function briefFor(issueIdOrKey: string, as: As): Promise<Brief & { key: string }> {
   const settings = await loadSettings();
   const fields = ['summary', 'description', 'issuelinks', ...(settings.acFieldId ? [settings.acFieldId] : [])];
-  const [issue, remote] = await Promise.all([
-    jira.getIssue<JiraIssue>(as, issueIdOrKey, fields, [DECISION_PROPERTY_KEY, RESULT_PROPERTY_KEY]),
+  // The hand-off gate reads a fresh AI-Fit result (re-scored if stale), never only the stored one.
+  const [issue, remote, readiness] = await Promise.all([
+    jira.getIssue<JiraIssue>(as, issueIdOrKey, fields, [DECISION_PROPERTY_KEY]),
     jira.getRemoteLinks<JiraRemoteLink[]>(as, issueIdOrKey).catch(() => [] as JiraRemoteLink[]),
+    gateReadiness(issueIdOrKey, as, settings),
   ]);
   const f = issue.fields;
   const description = f.description ? extractAdf(f.description as AdfNode) : null;
@@ -31,7 +34,7 @@ export async function briefFor(issueIdOrKey: string, as: As): Promise<Brief & { 
     description,
     acField: settings.acFieldId ? fieldText(f[settings.acFieldId]) : null,
     decision: (issue.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null,
-    readiness: storedResult(issue),
+    readiness,
     blockers,
     links,
     lanes: settings.lanes.map(toLaneRef),

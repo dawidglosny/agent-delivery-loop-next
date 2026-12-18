@@ -25,7 +25,7 @@ import { DEFAULT_POKER_SETTINGS as SETTINGS, type ErrorCode, type Role, type Ses
 import { validateNote, validateParams, validateParticipants } from './domain/validation';
 import { toSessionView, type ReadinessSummary, type SessionView } from './domain/view';
 import * as store from './store';
-import { getReadiness } from '../shared/readiness';
+import { gateReadiness, getReadiness } from '../shared/readiness';
 import { jira, JiraError } from '../infra/jira';
 import { loadSettings } from '../infra/store';
 
@@ -239,7 +239,10 @@ export function registerPokerResolvers(resolver: Resolver) {
     const denied = guard(l, 'finalize') ?? roundGuard(l, p.round);
     if (denied) return denied;
     // Lanes and readiness come from this call's own reads, never from the client (fail closed).
-    const params = validateParams(p, SETTINGS, laneCtx(l));
+    // The guard runs on a fresh AI-Fit result (re-scored if stale); the stored one only
+    // explains a change since the vote. Human decisions skip the re-score.
+    const fresh = p.option === 'human' ? l.stored : await gateReadiness(l.issueId, 'user');
+    const params = validateParams(p, SETTINGS, { lanes: l.lanes, readiness: toGuardReadiness(fresh), seen: toGuardReadiness(l.stored) });
     if (!params.ok) return fail(params.error.code, params.error.message, params.error.field);
     const note = validateNote(p.note);
     if (!note.ok) return fail(note.error.code, note.error.message, note.error.field);
