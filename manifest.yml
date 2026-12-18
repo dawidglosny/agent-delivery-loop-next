@@ -169,11 +169,6 @@ modules:
         - get-delegation
         - list-delegation-candidates
 
-  llm:
-    - key: ai-fit-llm
-      model:
-        - claude
-
   function:
     - key: resolver
       handler: index.resolver
