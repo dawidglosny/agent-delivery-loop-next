@@ -1,5 +1,5 @@
 import { aggregate } from './aggregate';
-import type { DelegationParams } from './validation';
+import type { DelegationParams, LaneContext } from './validation';
 import {
   fail,
   ok,
@@ -117,20 +117,21 @@ export const withParticipant = (s: Session, accountId: string): Session =>
 export const currentVotes = (s: Session, votes: (Vote & { round: number })[]): Vote[] =>
   votes.filter((v) => v.round === s.round && s.participantIds.includes(v.voterId));
 
-export function reveal(s: Session, votes: Vote[], settings: PokerSettings, now: string): Outcome<Session> {
+export function reveal(s: Session, votes: Vote[], settings: PokerSettings, now: string, ctx?: LaneContext): Outcome<Session> {
   if (s.state === 'REVEALED') return ok(s);
   if (votes.length === 0) return fail('NO_VOTES', 'Wait for at least one vote.');
-  return ok({ ...s, state: 'REVEALED', result: aggregate(votes, settings), revealedAt: now, timerEndsAt: null, updatedAt: now });
+  const result = aggregate(votes, settings, ctx?.lanes ?? [], ctx?.readiness ?? null);
+  return ok({ ...s, state: 'REVEALED', result, revealedAt: now, timerEndsAt: null, updatedAt: now });
 }
 
 /**
  * Lazy auto-reveal (TP-FR-32/33), run on getSession and castVote.
  * Returns the session unchanged when nothing is due.
  */
-export function applyTimer(s: Session, votes: Vote[], settings: PokerSettings, now: string): Session {
+export function applyTimer(s: Session, votes: Vote[], settings: PokerSettings, now: string, ctx?: LaneContext): Session {
   if (!timerExpired(s, now)) return s;
   if (votes.length === 0) return { ...s, timerEndsAt: null, updatedAt: now };
-  const r = reveal(s, votes, settings, now);
+  const r = reveal(s, votes, settings, now, ctx);
   return r.ok ? r.value : s;
 }
 

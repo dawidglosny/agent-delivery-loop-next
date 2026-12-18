@@ -1,3 +1,5 @@
+import type { LaneMode } from '../../aifit/engine/types';
+import { laneGuard, type GuardReadiness, type LaneRef } from './lanes';
 import { fail, ok, type ModelTier, type Option, type Outcome, type PokerSettings, type Reviewer } from './types';
 
 const OPTIONS: readonly Option[] = ['human', 'agent', 'hybrid'];
@@ -12,7 +14,12 @@ export type VoteInput = {
   iterationLimit?: unknown;
   reviewer?: unknown;
   storyPoints?: unknown;
+  lane?: unknown;
 };
+
+/** Lanes from the admin settings and the work item's readiness, both read on the server. */
+export type LaneContext = { lanes: LaneRef[]; readiness: GuardReadiness };
+const NO_LANES: LaneContext = { lanes: [], readiness: null };
 
 export type DelegationParams = {
   option: Option;
@@ -21,13 +28,17 @@ export type DelegationParams = {
   iterationLimit: number;
   reviewer: Reviewer | null;
   storyPoints: number | null;
+  lane: string | null;
+  laneMode: LaneMode | null;
 };
 
 /**
  * TP-FR-10/11 and IA-FR-01: agent and hybrid need tier, budget, iterations and
  * reviewer from the allowed sets; for human they are dropped.
+ * Lanes: agent and hybrid need an existing lane when the admin defined any, and the
+ * risk guard must pass (an autonomous lane on a risk-capped item needs a human reviewer).
  */
-export function validateParams(input: VoteInput, s: PokerSettings): Outcome<DelegationParams> {
+export function validateParams(input: VoteInput, s: PokerSettings, ctx: LaneContext = NO_LANES): Outcome<DelegationParams> {
   const option = input.option;
   if (typeof option !== 'string' || !OPTIONS.includes(option as Option)) {
     return fail('VALIDATION', 'Choose Human, Agent or Hybrid.', 'option');
@@ -37,7 +48,16 @@ export function validateParams(input: VoteInput, s: PokerSettings): Outcome<Dele
     if (sp !== undefined && sp !== null && (typeof sp !== 'number' || !s.storyPointDeck.includes(sp))) {
       return fail('VALIDATION', 'Pick an estimate from the deck.', 'storyPoints');
     }
-    return ok({ option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null, storyPoints: (sp as number | null | undefined) ?? null });
+    return ok({
+      option: 'human',
+      modelTier: null,
+      tokenBudget: 0,
+      iterationLimit: 0,
+      reviewer: null,
+      storyPoints: (sp as number | null | undefined) ?? null,
+      lane: null,
+      laneMode: null,
+    });
   }
   if (typeof input.modelTier !== 'string' || !s.modelTiers.includes(input.modelTier as ModelTier)) {
     return fail('VALIDATION', 'Choose a model tier.', 'modelTier');
@@ -51,6 +71,15 @@ export function validateParams(input: VoteInput, s: PokerSettings): Outcome<Dele
   if (typeof input.reviewer !== 'string' || !REVIEWERS.includes(input.reviewer as Reviewer)) {
     return fail('VALIDATION', 'Choose who reviews the result.', 'reviewer');
   }
+  let lane: LaneRef | null = null;
+  if (input.lane !== undefined && input.lane !== null && input.lane !== '') {
+    lane = ctx.lanes.find((l) => l.key === input.lane) ?? null;
+    if (!lane) return fail('VALIDATION', 'This lane no longer exists. Pick another.', 'lane');
+  } else if (ctx.lanes.length > 0) {
+    return fail('VALIDATION', 'Choose a lane.', 'lane');
+  }
+  const guard = laneGuard({ option: option as Option, lane, reviewer: input.reviewer as Reviewer, readiness: ctx.readiness });
+  if (!guard.ok) return fail('VALIDATION', guard.reason, 'reviewer');
   return ok({
     option: option as Option,
     modelTier: input.modelTier as ModelTier,
@@ -58,6 +87,8 @@ export function validateParams(input: VoteInput, s: PokerSettings): Outcome<Dele
     iterationLimit: input.iterationLimit,
     reviewer: input.reviewer as Reviewer,
     storyPoints: null,
+    lane: lane?.key ?? null,
+    laneMode: lane?.mode ?? null,
   });
 }
 

@@ -6,6 +6,8 @@ import { getReadiness } from '../shared/readiness';
 import { jira, JiraError } from '../infra/jira';
 import { briefFor } from '../brief/service';
 import { candidatesText, decisionText, readinessText, type Candidate } from './format';
+import { decisionLaneState, toLaneRef } from '../poker/domain/lanes';
+import { loadSettings } from '../infra/store';
 
 const KEY = /^[A-Z][A-Z0-9_]{0,9}-\d{1,9}$/;
 const PROJECT = /^[A-Z][A-Z0-9_]{0,9}$/;
@@ -44,7 +46,8 @@ export async function rovoGetDelegation(payload: { issueKey?: unknown }) {
     const d = (issue.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null;
     const r = (issue.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null;
     log({ fn: 'rovoGetDelegation', code: d ? 'OK' : 'NO_DECISION' });
-    const lines = [`${key}: ${decisionText(d)}.`];
+    const lanes = (await loadSettings()).lanes.map(toLaneRef);
+    const lines = [`${key}: ${decisionText(d, decisionLaneState(d, lanes, r))}.`];
     if (d?.note) lines.push(`Note: ${d.note}`);
     if (d?.status === 'decided') lines.push(`Decided ${d.decidedAt.slice(0, 10)} after ${d.voteCount} vote(s) in round ${d.round}.`);
     if (r) lines.push(`AI-Fit ${r.score}/100 (${r.band}).`);
@@ -76,12 +79,12 @@ export async function rovoListCandidates(payload: { projectKey?: unknown; sprint
       scope = 'all open work items';
       issues = await run(base);
     }
-    const items: Candidate[] = issues.map((i) => ({
-      key: i.key,
-      summary: i.fields?.summary ?? '',
-      readiness: (i.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null,
-      decision: (i.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null,
-    }));
+    const lanes = (await loadSettings()).lanes.map(toLaneRef);
+    const items: Candidate[] = issues.map((i) => {
+      const readiness = (i.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null;
+      const decision = (i.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null;
+      return { key: i.key, summary: i.fields?.summary ?? '', readiness, decision, laneState: decisionLaneState(decision, lanes, readiness) };
+    });
     log({ fn: 'rovoListCandidates', code: 'OK', count: items.length, scope });
     return candidatesText(project, scope, items);
   } catch (e) {

@@ -4,6 +4,7 @@ import type { AdfExtract } from '../aifit/engine/adf';
 import type { StoredResult } from '../aifit/engine/types';
 import { BAND_LABEL, domainList, gapCopy } from '../aifit/copy';
 import type { DecisionProperty } from '../poker/domain/property';
+import { decisionLaneState, isRoutable, type LaneRef } from '../poker/domain/lanes';
 
 export const MAX_TASK_CHARS = 6000;
 
@@ -21,11 +22,13 @@ export type BriefInput = {
   blockers: BriefBlocker[];
   /** Remote links and links in the description (design, spec). */
   links: string[];
+  /** The admin's current lanes. Missing means none: a decision with a lane then reads as unknown (fail closed). */
+  lanes?: LaneRef[];
 };
 
 export type Brief =
   | { ok: true; title: string; text: string }
-  | { ok: false; reason: 'NO_DECISION' | 'HUMAN'; message: string };
+  | { ok: false; reason: 'NO_DECISION' | 'HUMAN' | 'NOT_ROUTABLE'; message: string };
 
 const TIER = { small: 'Small', medium: 'Medium', large: 'Large' } as const;
 
@@ -59,6 +62,11 @@ export function buildBrief(i: BriefInput): Brief {
   }
   if (d.option === 'human') {
     return { ok: false, reason: 'HUMAN', message: 'The team decided a human builds this, so there is no agent brief.' };
+  }
+  // The same lane check as the panel and the board: no brief for a decision that cannot be handed off.
+  const lane = decisionLaneState(d, i.lanes ?? [], i.readiness);
+  if (lane && !isRoutable(lane.status)) {
+    return { ok: false, reason: 'NOT_ROUTABLE', message: `Not ready to hand off: ${lane.reason ?? 'the lane cannot be checked.'}` };
   }
 
   const r = i.readiness;

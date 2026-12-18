@@ -1,3 +1,5 @@
+import { isAutonomous } from '../../aifit/engine/lanes';
+import { laneGuard, type GuardReadiness, type LaneRef } from './lanes';
 import type { ConsensusLabel, ModelTier, Option, PokerSettings, Result, Reviewer, Vote } from './types';
 
 const OPTIONS: Option[] = ['human', 'agent', 'hybrid'];
@@ -40,8 +42,33 @@ export function storyPointsOf(votes: Vote[], s: PokerSettings): number | null {
   return points.length ? snapUp(median(points), s.storyPointDeck) : null;
 }
 
-/** TP-FR-21..23, plus the reviewer (IA-FR-02: most frequent, a tie goes to human). */
-export function aggregate(votes: Vote[], s: PokerSettings): Result {
+/**
+ * Suggested lane: the most voted lane among delegated votes that still exists. A tie
+ * goes to a supervised lane, then to the admin's order. If that lane fails the risk
+ * guard with the suggested reviewer, the best supervised voted lane is used instead,
+ * else none. Votes cast before lanes existed carry no lane and are skipped.
+ */
+export function suggestLane(
+  delegated: Vote[],
+  option: Option | null,
+  reviewer: Reviewer | null,
+  lanes: LaneRef[],
+  readiness: GuardReadiness,
+): string | null {
+  const counts = new Map<string, number>();
+  for (const v of delegated) if (v.lane && lanes.some((l) => l.key === v.lane)) counts.set(v.lane, (counts.get(v.lane) ?? 0) + 1);
+  const ranked = lanes
+    .filter((l) => counts.has(l.key))
+    .sort((a, b) => counts.get(b.key)! - counts.get(a.key)! || Number(isAutonomous(a)) - Number(isAutonomous(b)));
+  const passes = (l: LaneRef) => laneGuard({ option: option === 'hybrid' ? 'hybrid' : 'agent', lane: l, reviewer, readiness }).ok;
+  const top = ranked[0];
+  if (!top) return null;
+  if (passes(top)) return top.key;
+  return ranked.find((l) => !isAutonomous(l))?.key ?? null;
+}
+
+/** TP-FR-21..23, plus the reviewer (IA-FR-02: most frequent, a tie goes to human) and the lane. */
+export function aggregate(votes: Vote[], s: PokerSettings, lanes: LaneRef[] = [], readiness: GuardReadiness = null): Result {
   const distribution: Record<Option, number> = { human: 0, agent: 0, hybrid: 0 };
   for (const v of votes) distribution[v.option]++;
   const totalVotes = votes.length;
@@ -75,6 +102,7 @@ export function aggregate(votes: Vote[], s: PokerSettings): Result {
       iterationLimit: delegated.length ? snapUp(median(delegated.map((v) => v.iterationLimit)), s.iterationLimits) : 0,
       reviewer,
       storyPoints: storyPointsOf(votes, s),
+      lane: suggestLane(delegated, winner, reviewer, lanes, readiness),
     },
   };
 }

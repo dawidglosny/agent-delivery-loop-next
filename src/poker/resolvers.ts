@@ -18,6 +18,9 @@ import {
   type Action,
 } from './domain/session';
 import { DECISION_PROPERTY_KEY, toProperty } from './domain/property';
+import { toGuardReadiness, toLaneRef, type LaneRef } from './domain/lanes';
+import type { LaneContext } from './domain/validation';
+import type { Readiness } from '../shared/readiness';
 import { DEFAULT_POKER_SETTINGS as SETTINGS, type ErrorCode, type Role, type Session, type Vote } from './domain/types';
 import { validateNote, validateParams, validateParticipants } from './domain/validation';
 import { toSessionView, type ReadinessSummary, type SessionView } from './domain/view';
@@ -61,7 +64,14 @@ type Loaded = {
   session: Session | null;
   votes: Vote[];
   now: string;
+  /** The admin's lanes, read on every call (the server is the authority on them). */
+  lanes: LaneRef[];
+  /** Stored AI-Fit result read in this call; null when missing, unreadable or empty. */
+  stored: Readiness;
+  storyPointsFieldId?: string;
 };
+
+const laneCtx = (l: Pick<Loaded, 'lanes' | 'stored'>): LaneContext => ({ lanes: l.lanes, readiness: toGuardReadiness(l.stored) });
 
 /** Loads everything a resolver needs and applies the lazy timer (TP-FR-32). */
 async function load(ctx: Ctx, payload: { issueId?: unknown }): Promise<Loaded | PokerEnvelope<never>> {
@@ -73,10 +83,12 @@ async function load(ctx: Ctx, payload: { issueId?: unknown }): Promise<Loaded | 
   if (!perms.canBrowse) return fail('FORBIDDEN', "You don't have permission to do this.");
 
   const now = new Date().toISOString();
-  let session = (await store.getSession(id)) ?? null;
+  const [found, settings, stored] = await Promise.all([store.getSession(id), loadSettings(), storedReadiness(id)]);
+  let session = found ?? null;
+  const lanes = settings.lanes.map(toLaneRef);
   let votes: Vote[] = session ? currentVotes(session, await store.listVotes(session.id, session.round)) : [];
   if (session) {
-    const timed = applyTimer(session, votes, SETTINGS, now);
+    const timed = applyTimer(session, votes, SETTINGS, now, laneCtx({ lanes, stored }));
     if (timed !== session) {
       await store.putSession(timed);
       session = timed;
@@ -92,15 +104,24 @@ async function load(ctx: Ctx, payload: { issueId?: unknown }): Promise<Loaded | 
     session,
     votes,
     now,
+    lanes,
+    stored,
+    storyPointsFieldId: settings.storyPointsFieldId,
   };
 }
 
 const isError = (x: Loaded | PokerEnvelope<never>): x is PokerEnvelope<never> => 'ok' in x;
 
-async function readiness(issueId: string): Promise<ReadinessSummary> {
+async function storedReadiness(issueId: string): Promise<Readiness> {
   const r = await getReadiness(issueId, 'stored', 'user').catch(() => null);
   // An empty work item has no meaningful score (the AI-Fit panel shows an empty state).
-  return r && !r.isEmpty ? { score: r.score, band: r.band, bandCapped: r.bandCapped, gapCount: r.gapCount } : null;
+  return r && !r.isEmpty ? r : null;
+}
+
+function readiness(r: Readiness): ReadinessSummary {
+  if (!r) return null;
+  const capDomains = r.criteria.flatMap((c) => c.domains ?? []);
+  return { score: r.score, band: r.band, bandCapped: r.bandCapped, gapCount: r.gapCount, capDomains };
 }
 
 async function view(l: Loaded, session: Session | null, votes?: Vote[]): Promise<PokerEnvelope<SessionView>> {
@@ -113,7 +134,16 @@ async function view(l: Loaded, session: Session | null, votes?: Vote[]): Promise
   });
   return {
     ok: true,
-    data: toSessionView({ session, votes: v, accountId: l.accountId, role, issueKey: l.issueKey, readiness: await readiness(l.issueId), now: l.now }),
+    data: toSessionView({
+      session,
+      votes: v,
+      accountId: l.accountId,
+      role,
+      issueKey: l.issueKey,
+      readiness: readiness(l.stored),
+      lanes: l.lanes,
+      now: l.now,
+    }),
   };
 }
 
@@ -168,7 +198,7 @@ export function registerPokerResolvers(resolver: Resolver) {
     const s = l.session!;
     const check = checkVote(s, typeof p.round === 'number' ? p.round : -1, l.now);
     if (!check.ok) return fail(check.error.code, check.error.message);
-    const params = validateParams(p, SETTINGS);
+    const params = validateParams(p, SETTINGS, laneCtx(l));
     if (!params.ok) return fail(params.error.code, params.error.message, params.error.field);
     await store.putVote(s.id, { voterId: l.accountId, ...params.value, round: s.round, updatedAt: l.now });
     const joined = withParticipant(s, l.accountId);
@@ -179,7 +209,7 @@ export function registerPokerResolvers(resolver: Resolver) {
   define(resolver, 'reveal', async (l, p) => {
     const denied = guard(l, 'reveal') ?? roundGuard(l, p.round);
     if (denied) return denied;
-    const r = reveal(l.session!, l.votes, SETTINGS, l.now);
+    const r = reveal(l.session!, l.votes, SETTINGS, l.now, laneCtx(l));
     if (!r.ok) return fail(r.error.code, r.error.message);
     if (r.value !== l.session) await store.putSession(r.value);
     return view(l, r.value, l.votes);
@@ -208,7 +238,8 @@ export function registerPokerResolvers(resolver: Resolver) {
   define(resolver, 'finalize', async (l, p) => {
     const denied = guard(l, 'finalize') ?? roundGuard(l, p.round);
     if (denied) return denied;
-    const params = validateParams(p, SETTINGS);
+    // Lanes and readiness come from this call's own reads, never from the client (fail closed).
+    const params = validateParams(p, SETTINGS, laneCtx(l));
     if (!params.ok) return fail(params.error.code, params.error.message, params.error.field);
     const note = validateNote(p.note);
     if (!note.ok) return fail(note.error.code, note.error.message, note.error.field);
@@ -223,7 +254,7 @@ export function registerPokerResolvers(resolver: Resolver) {
     await store.putSession(s);
     // A human estimate goes to the story points field too, when one is configured.
     if (decision.option === 'human' && typeof decision.storyPoints === 'number') {
-      const fieldId = (await loadSettings()).storyPointsFieldId;
+      const fieldId = l.storyPointsFieldId;
       if (fieldId) {
         await jira
           .setFields('user', l.issueId, { [fieldId]: decision.storyPoints })

@@ -24,6 +24,8 @@ import {
   xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
+import { IMPLEMENTER_NAME, isAutonomous, MODE_NAME } from '../../aifit/engine/lanes';
+import { isRoutable, laneGuard, toGuardReadiness, type GuardReadiness, type LaneRef } from '../../poker/domain/lanes';
 import { decisionLabel } from '../../poker/domain/property';
 import {
   DEFAULT_AGENT_VOTE,
@@ -45,6 +47,7 @@ type Params = {
   iterationLimit: number;
   reviewer: Reviewer;
   storyPoints: number | null;
+  lane: string | null;
 };
 
 const OPTIONS: { value: Option; label: string; icon: 'person' | 'ai-agent' | 'people'; text: string }[] = [
@@ -97,6 +100,7 @@ const paramsFrom = (v: Partial<Vote> | null | undefined, fallbackOption: Option 
   iterationLimit: v?.iterationLimit || DEFAULT_AGENT_VOTE.iterationLimit,
   reviewer: (v?.reviewer as Reviewer | null | undefined) ?? DEFAULT_AGENT_VOTE.reviewer,
   storyPoints: (v?.storyPoints as number | null | undefined) ?? null,
+  lane: (v?.lane as string | null | undefined) ?? null,
 });
 
 const payloadOf = (p: Params) =>
@@ -104,7 +108,46 @@ const payloadOf = (p: Params) =>
     ? { option: p.option }
     : p.option === 'human'
     ? { option: p.option, storyPoints: p.storyPoints }
-    : { option: p.option, modelTier: p.modelTier, tokenBudget: p.tokenBudget, iterationLimit: p.iterationLimit, reviewer: p.reviewer };
+    : {
+        option: p.option,
+        modelTier: p.modelTier,
+        tokenBudget: p.tokenBudget,
+        iterationLimit: p.iterationLimit,
+        reviewer: p.reviewer,
+        lane: p.lane,
+      };
+
+/** Why agent or hybrid parameters cannot be submitted yet, checked again on the server. */
+const blockerOf = (p: Params, lanes: LaneRef[], readiness: GuardReadiness): { field: 'lane' | 'reviewer'; text: string } | null => {
+  if (p.option !== 'agent' && p.option !== 'hybrid') return null;
+  const lane = lanes.find((l) => l.key === p.lane) ?? null;
+  if (lanes.length > 0 && !lane) return { field: 'lane', text: 'Pick a lane.' };
+  const g = laneGuard({ option: p.option, lane, reviewer: p.reviewer, readiness });
+  return g.ok ? null : { field: 'reviewer', text: g.reason };
+};
+
+const laneLabel = (l: LaneRef) =>
+  `${l.name} · ${isAutonomous(l) ? 'Autonomous' : 'Supervised'} · ${IMPLEMENTER_NAME[l.implementer]}, ${MODE_NAME[l.mode].toLowerCase()}, ${l.gateCount} gate${l.gateCount === 1 ? '' : 's'}`;
+
+const LanePicker = ({ p, lanes, onChange, disabled }: { p: Params; lanes: LaneRef[]; onChange: (p: Params) => void; disabled?: boolean }) =>
+  lanes.length === 0 ? (
+    <Text size="small" color="color.text.subtle">
+      No lanes are set up, so this decision has no lane. A Jira admin can add lanes in AI-Fit settings (Next).
+    </Text>
+  ) : (
+    <Stack space="space.050">
+      <Text size="small" weight="medium">
+        Lane
+      </Text>
+      <RadioGroup
+        name="tp-lane"
+        isDisabled={disabled}
+        options={lanes.map((l) => ({ label: laneLabel(l), value: l.key }))}
+        value={p.lane ?? undefined}
+        onChange={(e) => onChange({ ...p, lane: (e.target.value as string) || null })}
+      />
+    </Stack>
+  );
 
 // ---------- building blocks
 
@@ -161,13 +204,30 @@ const EstimatePicker = ({ value, onChange, disabled }: { value: number | null; o
   </Stack>
 );
 
-const ParamsEditor = ({ p, onChange, disabled }: { p: Params; onChange: (p: Params) => void; disabled?: boolean }) => {
+const ParamsEditor = ({
+  p,
+  onChange,
+  disabled,
+  lanes,
+  readiness,
+  blockedNote,
+}: {
+  p: Params;
+  onChange: (p: Params) => void;
+  disabled?: boolean;
+  lanes: LaneRef[];
+  readiness: GuardReadiness;
+  /** Shown under a blocker, e.g. that an earlier vote stays when this draft is not sent. */
+  blockedNote?: string;
+}) => {
   if (p.option === 'human') {
     return <EstimatePicker value={p.storyPoints} onChange={(n) => onChange({ ...p, storyPoints: n })} disabled={disabled} />;
   }
   if (p.option !== 'agent' && p.option !== 'hybrid') return null;
+  const blocker = blockerOf(p, lanes, readiness);
   return (
     <Stack space="space.150">
+      <LanePicker p={p} lanes={lanes} onChange={onChange} disabled={disabled} />
       <Inline space="space.200" shouldWrap alignBlock="end">
         <Stack space="space.050">
           <Text size="small" weight="medium">
@@ -214,6 +274,18 @@ const ParamsEditor = ({ p, onChange, disabled }: { p: Params; onChange: (p: Para
           onChange={(e) => onChange({ ...p, reviewer: (e.target.value as Reviewer) ?? 'human' })}
         />
       </Stack>
+      {blocker && (
+        <Stack space="space.025">
+          <Text size="small" color={blocker.field === 'reviewer' ? 'color.text.danger' : 'color.text.subtle'}>
+            {blocker.text}
+          </Text>
+          {blockedNote && (
+            <Text size="small" color="color.text.subtle">
+              {blockedNote}
+            </Text>
+          )}
+        </Stack>
+      )}
     </Stack>
   );
 };
@@ -242,19 +314,23 @@ const ReadinessLine = ({ r }: { r: SessionView['readiness'] }) =>
     </Text>
   );
 
-const paramsText = (v: {
+const paramsText = (
+  v: {
+  lane?: string | null;
   option: Option;
   modelTier: ModelTier | null;
   tokenBudget: number;
   iterationLimit: number;
   reviewer: Reviewer | null;
   storyPoints?: number | null;
-}) =>
+  },
+  lanes: LaneRef[] = [],
+) =>
   v.option === 'human' || !v.modelTier
     ? typeof v.storyPoints === 'number'
       ? `${v.storyPoints} story points`
       : 'No agent · no estimate'
-    : `${TIER_LABEL[v.modelTier]} · ≤ ${formatTokens(v.tokenBudget)} tokens · ${v.iterationLimit} iterations · ${v.reviewer === 'agent' ? 'AI review' : 'Human review'}`;
+    : `${v.lane ? `${lanes.find((l) => l.key === v.lane)?.name ?? v.lane} lane · ` : ''}${TIER_LABEL[v.modelTier]} · ≤ ${formatTokens(v.tokenBudget)} tokens · ${v.iterationLimit} iterations · ${v.reviewer === 'agent' ? 'AI review' : 'Human review'}`;
 
 // ---------- main component
 
@@ -330,6 +406,7 @@ export const PokerSession = () => {
         iterationLimit: sug.iterationLimit || DEFAULT_AGENT_VOTE.iterationLimit,
         reviewer: sug.reviewer ?? DEFAULT_AGENT_VOTE.reviewer,
         storyPoints: sug.storyPoints ?? null,
+        lane: sug.lane ?? null,
       });
       setNote('');
     }
@@ -368,6 +445,8 @@ export const PokerSession = () => {
   }
 
   const me = view!.me;
+  const lanes = view!.lanes ?? [];
+  const guardReadiness = toGuardReadiness(view!.readiness);
   const canAct = me.role !== 'viewer';
   const canFacilitate = me.role === 'facilitator' || me.role === 'admin';
   const Notice = notice ? (
@@ -410,7 +489,8 @@ export const PokerSession = () => {
   if (s.state === 'VOTING') {
     const vote = (p: Params) => {
       setDraft(p);
-      if (p.option) void call('castVote', { round: s.round, ...payloadOf(p) });
+      // A vote that cannot pass (no lane, or the risk rule) is not sent; the editor says why. The server checks again.
+      if (p.option && !blockerOf(p, lanes, guardReadiness)) void call('castVote', { round: s.round, ...payloadOf(p) });
     };
     return (
       <Stack space="space.200">
@@ -427,7 +507,14 @@ export const PokerSession = () => {
         {canAct ? (
           <Stack space="space.150">
             <OptionCards label="Your vote: who builds it?" value={draft.option} onChange={(o) => vote({ ...draft, option: o })} disabled={busy} />
-            <ParamsEditor p={draft} onChange={vote} disabled={busy} />
+            <ParamsEditor
+              p={draft}
+              onChange={vote}
+              disabled={busy}
+              lanes={lanes}
+              readiness={guardReadiness}
+              blockedNote={me.myVote ? 'Not sent: your earlier vote stays.' : undefined}
+            />
           </Stack>
         ) : (
           <Text size="small" color="color.text.subtle">
@@ -505,6 +592,26 @@ export const PokerSession = () => {
             <Text size="small" color="color.text.subtle">{`→ suggested ${r.suggested.storyPoints} SP`}</Text>
           </Inline>
         )}
+        {lanes.length > 0 && (s.votes ?? []).some((v) => v.lane) && (
+          <Inline space="space.100" alignBlock="center" shouldWrap>
+            <Text size="small" weight="medium">
+              Lanes
+            </Text>
+            {lanes
+              .map((l) => ({ l, n: (s.votes ?? []).filter((v) => v.option !== 'human' && v.lane === l.key).length }))
+              .filter((x) => x.n > 0)
+              .map((x) => (
+                <Lozenge key={x.l.key}>{`${x.l.name} ${x.n}`}</Lozenge>
+              ))}
+            {r.suggested.lane ? (
+              <Text size="small" color="color.text.subtle">{`→ suggested ${lanes.find((l) => l.key === r.suggested.lane)?.name ?? r.suggested.lane}`}</Text>
+            ) : (
+              <Text size="small" color="color.text.subtle">
+                → no lane suggested; pick one
+              </Text>
+            )}
+          </Inline>
+        )}
         {aiFit && (
           <SectionMessage appearance="discovery">
             <Text>{aiFit.text}</Text>
@@ -516,7 +623,7 @@ export const PokerSession = () => {
               <User accountId={v.voterId} />
               <Lozenge appearance="inprogress">{OPTION_LABEL[v.option]}</Lozenge>
               <Text size="small" color="color.text.subtle">
-                {paramsText(v)}
+                {paramsText(v, lanes)}
               </Text>
             </Inline>
           ))}
@@ -531,7 +638,7 @@ export const PokerSession = () => {
                 It's a tie. Pick the option.
               </Text>
             )}
-            <ParamsEditor p={final} onChange={setFinal} disabled={busy} />
+            <ParamsEditor p={final} onChange={setFinal} disabled={busy} lanes={lanes} readiness={guardReadiness} />
             <Stack space="space.050">
               <Label labelFor="tp-note">Note (optional)</Label>
               <Textfield id="tp-note" value={note} maxLength={280} onChange={(e) => setNote(String(e.target.value ?? ''))} />
@@ -539,7 +646,7 @@ export const PokerSession = () => {
             <Inline space="space.100">
               <Button
                 appearance="primary"
-                isDisabled={busy || !final.option}
+                isDisabled={busy || !final.option || blockerOf(final, lanes, guardReadiness) !== null}
                 onClick={() => void call('finalize', { round: s.round, ...payloadOf(final), note })}
               >
                 Finalize decision
@@ -560,6 +667,8 @@ export const PokerSession = () => {
 
   // ---------- decided
   const d = s.decision;
+  const laneState = s.laneState;
+  const routable = !laneState || isRoutable(laneState.status);
   return (
     <Stack space="space.150">
       {header}
@@ -567,11 +676,11 @@ export const PokerSession = () => {
         <Stack space="space.100">
           <Inline space="space.100" alignBlock="center">
             <Lozenge appearance="success" isBold>
-              {decisionLabel(d)}
+              {decisionLabel(d, true, lanes.find((l) => l.key === d.lane)?.name)}
             </Lozenge>
             <Text size="small" color="color.text.subtle">{`${d.consensusPct}% consensus · ${d.voteCount} votes`}</Text>
           </Inline>
-          <Text>{paramsText(d)}</Text>
+          <Text>{paramsText(d, lanes)}</Text>
           {d.note && <Text>{`Note: ${d.note}`}</Text>}
           <Inline space="space.050" alignBlock="center">
             <Text size="small" color="color.text.subtle">
@@ -584,7 +693,17 @@ export const PokerSession = () => {
       ) : (
         <Text>Decided.</Text>
       )}
-      {d && d.option !== 'human' && <AgentBrief />}
+      {laneState && !routable && laneState.reason && (
+        <SectionMessage appearance="warning" title="Not ready to hand off">
+          <Text>{laneState.reason}</Text>
+          {canFacilitate && (
+            <Button onClick={() => void call('reopen')} isDisabled={busy}>
+              Re-decide
+            </Button>
+          )}
+        </SectionMessage>
+      )}
+      {d && d.option !== 'human' && routable && <AgentBrief />}
       {Notice}
       {canFacilitate && (
         <Inline space="space.100">

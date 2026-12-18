@@ -36,14 +36,25 @@ const GROUPS: { key: Group | 'all'; label: string }[] = [
 const OPTION = { human: 'Human', agent: 'Agent', hybrid: 'Hybrid' } as const;
 const TIER = { small: 'S', medium: 'M', large: 'L' } as const;
 
-const DecisionCell = ({ d }: { d: ProjectRow['decision'] }) => {
+const LANE_HOLD: Record<string, string> = { unknown: 'Unknown lane', changed: 'Lane changed', blocked: 'Blocked' };
+
+const DecisionCell = ({ d, lane }: { d: ProjectRow['decision']; lane: ProjectRow['laneState'] }) => {
   if (!d) return <Text color="color.text.subtle">Not decided</Text>;
   if (d.status !== 'decided') return <Lozenge appearance="inprogress">Voting</Lozenge>;
-  const label = d.option === 'human' ? 'Human' : `${OPTION[d.option]} · ${d.modelTier ? TIER[d.modelTier] : '?'}`;
+  const laneName = lane?.name ?? d.lane ?? null;
+  const label =
+    d.option === 'human' ? 'Human' : `${OPTION[d.option]}${laneName ? ` · ${laneName}` : ''} · ${d.modelTier ? TIER[d.modelTier] : '?'}`;
+  const hold = lane && LANE_HOLD[lane.status];
   return (
     <Inline space="space.050" alignBlock="center">
-      <Lozenge appearance={d.option === 'human' ? 'default' : 'success'}>{label}</Lozenge>
-      <Text size="small" color="color.text.subtle">{`${d.consensusPct}%`}</Text>
+      <Lozenge appearance={d.option === 'human' ? 'default' : hold ? 'moved' : 'success'}>{label}</Lozenge>
+      {hold && lane?.reason ? (
+        <Tooltip content={lane.reason}>
+          <Lozenge appearance="removed">{hold}</Lozenge>
+        </Tooltip>
+      ) : (
+        <Text size="small" color="color.text.subtle">{`${d.consensusPct}%`}</Text>
+      )}
     </Inline>
   );
 };
@@ -149,7 +160,7 @@ const toTableRow = (r: ProjectRow) => ({
     },
     { key: r.score ?? -1, content: <ScoreCell r={r} /> },
     { key: r.gapCount, content: <GapsCell r={r} /> },
-    { key: r.decision?.option ?? '', content: <DecisionCell d={r.decision} /> },
+    { key: r.decision?.option ?? '', content: <DecisionCell d={r.decision} lane={r.laneState} /> },
     {
       key: r.decision?.reviewer ?? '',
       content:

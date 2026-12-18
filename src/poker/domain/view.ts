@@ -1,12 +1,23 @@
+import type { RiskDomain } from '../../aifit/engine/types';
+import { laneStatus, toGuardReadiness, type LaneRef, type LaneState } from './lanes';
 import type { Decision, HistoryItem, Result, Role, Session, SessionState, Vote } from './types';
 
-export type ReadinessSummary = { score: number; band: 'agent' | 'hybrid' | 'human'; bandCapped: boolean; gapCount: number } | null;
+export type ReadinessSummary = {
+  score: number;
+  band: 'agent' | 'hybrid' | 'human';
+  bandCapped: boolean;
+  gapCount: number;
+  /** Sensitive domains AI-Fit found (C5); the lane guard names them. */
+  capDomains?: RiskDomain[];
+} | null;
 
 export type SessionView = {
   serverTime: string;
   issueKey: string;
   me: { accountId: string; role: Role; myVote: Vote | null };
   readiness: ReadinessSummary;
+  /** The admin's lanes, for the lane picker. Empty when none are configured. */
+  lanes: LaneRef[];
   session: null | {
     id: string;
     state: SessionState;
@@ -20,6 +31,8 @@ export type SessionView = {
     votes?: Vote[];
     result?: Result;
     decision: Decision | null;
+    /** The decision's lane read against current settings and readiness (see laneStatus). */
+    laneState: LaneState | null;
     history: HistoryItem[];
   };
 };
@@ -35,11 +48,13 @@ export function toSessionView(p: {
   role: Role;
   issueKey: string;
   readiness: ReadinessSummary;
+  lanes?: LaneRef[];
   now: string;
 }): SessionView {
   const { session: s, votes, accountId } = p;
   const myVote = s ? (votes.find((v) => v.voterId === accountId) ?? null) : null;
-  const base = { serverTime: p.now, issueKey: p.issueKey, me: { accountId, role: p.role, myVote }, readiness: p.readiness };
+  const lanes = p.lanes ?? [];
+  const base = { serverTime: p.now, issueKey: p.issueKey, me: { accountId, role: p.role, myVote }, readiness: p.readiness, lanes };
   if (!s) return { ...base, session: null };
 
   const voters = new Set(votes.map((v) => v.voterId));
@@ -58,6 +73,7 @@ export function toSessionView(p: {
       timerEndsAt: s.timerEndsAt,
       ...(revealed ? { votes, ...(s.result ? { result: s.result } : {}) } : {}),
       decision: s.decision,
+      laneState: s.decision ? laneStatus(s.decision, lanes, toGuardReadiness(p.readiness)) : null,
       history: s.history,
     },
   };

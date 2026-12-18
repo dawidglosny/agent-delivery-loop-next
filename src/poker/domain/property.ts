@@ -1,3 +1,4 @@
+import type { LaneMode } from '../../aifit/engine/types';
 import type { Decision, ModelTier, Option, Reviewer } from './types';
 
 /** Public contract `next.taskpoker.decision` (Task Poker §8.4 + reviewer, IA-FR-04). */
@@ -11,6 +12,10 @@ export type DecisionProperty = {
   reviewer: Reviewer | null;
   /** Team estimate when a human builds it (absent in older properties). */
   storyPoints?: number | null;
+  /** Lane key, searchable as nextTpLane (absent in older properties; null for human or without lanes). */
+  lane?: string | null;
+  /** The lane's mode when decided (absent in older properties), see laneStatus. */
+  laneMode?: LaneMode | null;
   consensusPct: number;
   voteCount: number;
   round: number;
@@ -32,6 +37,8 @@ export function toProperty(d: Decision, status: 'decided' | 'voting' = 'decided'
     iterationLimit: human ? 0 : d.iterationLimit,
     reviewer: human ? null : d.reviewer,
     storyPoints: human ? (d.storyPoints ?? null) : null,
+    lane: human ? null : (d.lane ?? null),
+    laneMode: human ? null : (d.laneMode ?? null),
     consensusPct: d.consensusPct,
     voteCount: d.voteCount,
     round: d.round,
@@ -44,15 +51,18 @@ export function toProperty(d: Decision, status: 'decided' | 'voting' = 'decided'
 const TIER_SHORT: Record<ModelTier, string> = { small: 'S', medium: 'M', large: 'L' };
 const OPTION_LABEL: Record<Option, string> = { human: 'Human', agent: 'Agent', hybrid: 'Hybrid' };
 
-/** "Agent · M · AI review", "Hybrid · L · Human review" or "Human" (TP-FR-41, IA-FR-05). */
+/** "Agent · tests · M · AI review", "Hybrid · L · Human review" or "Human" (TP-FR-41, IA-FR-05). */
 export function decisionLabel(
-  d: Pick<DecisionProperty, 'option' | 'modelTier' | 'reviewer'> & { storyPoints?: number | null },
+  d: Pick<DecisionProperty, 'option' | 'modelTier' | 'reviewer'> & { storyPoints?: number | null; lane?: string | null },
   withReviewer = true,
+  /** The lane's display name when the caller has the lanes; the key otherwise. */
+  laneName?: string,
 ): string {
   if (d.option === 'human' || !d.modelTier) {
     return typeof d.storyPoints === 'number' ? `${OPTION_LABEL[d.option]} · ${d.storyPoints} SP` : OPTION_LABEL[d.option];
   }
-  const base = `${OPTION_LABEL[d.option]} · ${TIER_SHORT[d.modelTier]}`;
+  const lane = d.lane ? (laneName ?? d.lane) : null;
+  const base = `${OPTION_LABEL[d.option]}${lane ? ` · ${lane}` : ''} · ${TIER_SHORT[d.modelTier]}`;
   if (!withReviewer || !d.reviewer) return base;
   return `${base} · ${d.reviewer === 'agent' ? 'AI review' : 'Human review'}`;
 }
@@ -66,7 +76,7 @@ export type StatusLozenge = {
 export function statusLozenge(
   state: 'NONE' | 'VOTING' | 'REVEALED' | 'DECIDED',
   counts?: { voted: number; total: number },
-  decision?: Pick<DecisionProperty, 'option' | 'modelTier' | 'reviewer'> | null,
+  decision?: Pick<DecisionProperty, 'option' | 'modelTier' | 'reviewer' | 'lane'> | null,
 ): StatusLozenge {
   switch (state) {
     case 'VOTING':

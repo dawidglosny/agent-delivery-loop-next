@@ -6,6 +6,7 @@ import { DECISION_PROPERTY_KEY, type DecisionProperty } from '../poker/domain/pr
 import { jira, type As } from '../infra/jira';
 import { loadSettings } from '../infra/store';
 import { buildBrief, type Brief } from './domain';
+import { toLaneRef } from '../poker/domain/lanes';
 
 export async function briefFor(issueIdOrKey: string, as: As): Promise<Brief & { key: string }> {
   const settings = await loadSettings();
@@ -33,6 +34,7 @@ export async function briefFor(issueIdOrKey: string, as: As): Promise<Brief & { 
     readiness: storedResult(issue),
     blockers,
     links,
+    lanes: settings.lanes.map(toLaneRef),
   });
   return { ...brief, key: issue.key };
 }

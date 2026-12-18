@@ -47,7 +47,7 @@ describe('aggregation fixtures (Task Poker §8.7 + reviewer)', () => {
     expect(r.winner).toBe('agent');
     expect(r.consensusPct).toBe(75);
     expect(r.consensusLabel).toBe('majority');
-    expect(r.suggested).toEqual({ option: 'agent', modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 5, reviewer: 'human', storyPoints: null });
+    expect(r.suggested).toEqual({ option: 'agent', modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 5, reviewer: 'human', storyPoints: null, lane: null });
   });
 
   it('B: agent vs hybrid tie → no winner, split; tier tie goes up; medians snap up', () => {
@@ -62,13 +62,13 @@ describe('aggregation fixtures (Task Poker §8.7 + reviewer)', () => {
     const r = aggregate([human(), human(), human()], S);
     expect(r.winner).toBe('human');
     expect(r.consensusLabel).toBe('strong');
-    expect(r.suggested).toEqual({ option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null, storyPoints: null });
+    expect(r.suggested).toEqual({ option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null, storyPoints: null, lane: null });
   });
 
   it('D: a single agent vote', () => {
     const r = aggregate([agent('large', 1_000_000, 10, 'agent')], S);
     expect(r.consensusPct).toBe(100);
-    expect(r.suggested).toEqual({ option: 'agent', modelTier: 'large', tokenBudget: 1_000_000, iterationLimit: 10, reviewer: 'agent', storyPoints: null });
+    expect(r.suggested).toEqual({ option: 'agent', modelTier: 'large', tokenBudget: 1_000_000, iterationLimit: 10, reviewer: 'agent', storyPoints: null, lane: null });
   });
 
   it('E: tier L wins 2×, median 150k → 200k, median 4 → 5', () => {
@@ -262,6 +262,8 @@ describe('session lifecycle', () => {
       iterationLimit: 5,
       reviewer: 'agent',
       storyPoints: null,
+      lane: null,
+      laneMode: null,
       consensusPct: 75,
       voteCount: 4,
       round: 1,
@@ -286,7 +288,7 @@ describe('validation', () => {
   it('AC-02: human drops parameters; agent requires them', () => {
     expect(validateParams({ option: 'human', modelTier: 'large', tokenBudget: 1, reviewer: 'agent' }, S)).toEqual({
       ok: true,
-      value: { option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null, storyPoints: null },
+      value: { option: 'human', modelTier: null, tokenBudget: 0, iterationLimit: 0, reviewer: null, storyPoints: null, lane: null, laneMode: null },
     });
     const bad: [Record<string, unknown>, string][] = [
       [{ option: 'robot' }, 'option'],

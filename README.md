@@ -9,7 +9,7 @@ One app, four surfaces:
 | Surface | Where | What it does |
 |---|---|---|
 | **AI-Fit** | Work item → context panel | Scores readiness for an AI agent (0–100) on five criteria, lists the gaps, and fixes the two most common ones in one click (append acceptance criteria, link a design). Re-scores automatically when the work item changes. |
-| **Task Poker** | Work item → context panel | The team votes blind on *human / agent / hybrid*, model tier, token budget, iteration limit and **who reviews**. Reveal, see the distribution and the AI-Fit suggestion, finalize. The decision is stored on the work item and searchable with JQL. |
+| **Task Poker** | Work item → context panel | The team votes blind on *human / agent / hybrid*, **lane** (for agent and hybrid), model tier, token budget, iteration limit and **who reviews**. An autonomous lane on a work item that touches a sensitive domain (payments, auth…), is risk-capped or is unscored needs a human reviewer. Reveal, see the distribution and the AI-Fit suggestion, finalize. The decision is stored on the work item and searchable with JQL (`nextTpLane = tests`). |
 | **Delegation board** | Project → app page | All open work items grouped into *Ready for an agent*, *Quick wins*, *Keep human*, *Needs refinement* and *Not scored yet*, with score, gaps, projected score and the team's decision. |
 | **AI-Fit settings** | Jira settings → Apps | Thresholds, criterion weights, issue types, story points and acceptance-criteria fields, design domains, agent lanes (implementer, mode, model, verification gates, autonomous or supervised), and a button that creates demo work items. |
 

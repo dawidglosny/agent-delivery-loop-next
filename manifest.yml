@@ -73,6 +73,7 @@ modules:
         - { path: iterationLimit, type: number, searchAlias: nextTpIterationLimit }
         - { path: reviewer, type: string, searchAlias: nextTpReviewer }
         - { path: storyPoints, type: number, searchAlias: nextTpStoryPoints }
+        - { path: lane, type: string, searchAlias: nextTpLane }
         - { path: consensusPct, type: number, searchAlias: nextTpConsensus }
         - { path: decidedAt, type: date, searchAlias: nextTpDecidedAt }
     - key: delivery-outcome-index

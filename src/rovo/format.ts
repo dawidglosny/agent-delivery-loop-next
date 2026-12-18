@@ -2,6 +2,7 @@
 // the model, so the agent never invents a score or a group (spec delta §6).
 import type { StoredResult } from '../aifit/engine/types';
 import type { DecisionProperty } from '../poker/domain/property';
+import { isRoutable, type LaneState } from '../poker/domain/lanes';
 import { BAND_LABEL, CRITERION_NAME, gapCopy } from '../aifit/copy';
 
 export type Candidate = {
@@ -9,6 +10,8 @@ export type Candidate = {
   summary: string;
   readiness: StoredResult | null;
   decision: DecisionProperty | null;
+  /** The decision's lane against current settings (decisionLaneState); not routable keeps it off "ready". */
+  laneState?: LaneState | null;
 };
 
 export type Group = 'ready' | 'quickWin' | 'keepHuman' | 'unscored' | 'needsWork';
@@ -16,7 +19,7 @@ export type Group = 'ready' | 'quickWin' | 'keepHuman' | 'unscored' | 'needsWork
 const TIER = { small: 'S', medium: 'M', large: 'L' } as const;
 const tokens = (n: number) => (n >= 1_000_000 ? `${n / 1_000_000}M` : `${Math.round(n / 1000)}k`);
 
-export function decisionText(d: DecisionProperty | null): string {
+export function decisionText(d: DecisionProperty | null, laneState?: LaneState | null): string {
   if (!d) return 'no team decision yet';
   if (d.status !== 'decided') return 'Task Poker vote in progress';
   const who = d.option === 'human' ? 'Human' : d.option === 'agent' ? 'Agent' : 'Hybrid';
@@ -24,14 +27,19 @@ export function decisionText(d: DecisionProperty | null): string {
   const params = `${d.modelTier ? TIER[d.modelTier] : '?'} model, ≤ ${tokens(d.tokenBudget)} tokens, ${d.iterationLimit} iterations, ${
     d.reviewer === 'agent' ? 'AI review' : 'human review'
   }`;
-  return `team decided: ${who} (${params}; ${d.consensusPct}% consensus)`;
+  const lane = d.lane ? `, ${d.lane} lane` : '';
+  const hold = laneState && !isRoutable(laneState.status) && laneState.reason ? `. Not ready to hand off: ${laneState.reason}` : '';
+  return `team decided: ${who}${lane} (${params}; ${d.consensusPct}% consensus)${hold}`;
 }
 
 export function groupOf(c: Candidate): Group {
   const d = c.decision?.status === 'decided' ? c.decision : null;
   const r = c.readiness;
   // The team's decision wins over the score.
-  if (d) return d.option === 'human' ? 'keepHuman' : 'ready';
+  if (d) {
+    if (d.option === 'human') return 'keepHuman';
+    return c.laneState && !isRoutable(c.laneState.status) ? 'needsWork' : 'ready';
+  }
   if (!r) return 'unscored';
   if (r.bandCapped) return 'keepHuman';
   if (r.band === 'agent') return 'ready';

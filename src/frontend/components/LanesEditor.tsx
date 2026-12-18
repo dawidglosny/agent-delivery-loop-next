@@ -61,7 +61,11 @@ export const LanesEditor = ({ lanes, savedKeys, error, onChange }: Props) => {
       </Inline>
       <Text>
         A lane is how agent work is delegated: which tool implements it, in what mode, and which checks it must pass before a
-        human lands it. Task Poker will offer these lanes for agent and hybrid decisions.
+        human lands it. Task Poker offers these lanes for agent and hybrid decisions.
+      </Text>
+      <Text color="color.text.subtle">
+        Removing a lane or changing its mode marks the decisions that use it as needing a new decision: they are not handed to
+        an agent until the team re-decides.
       </Text>
       {lanes.length === 0 && (
         <Text color="color.text.subtle">No lanes. Agent and hybrid decisions will have no lane to choose until you add one.</Text>

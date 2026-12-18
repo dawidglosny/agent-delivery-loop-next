@@ -1,4 +1,5 @@
 // Pure types for the Task Poker domain. No Forge imports in src/poker/domain/**.
+import type { LaneMode } from '../../aifit/engine/types';
 
 export type Option = 'human' | 'agent' | 'hybrid';
 export type ModelTier = 'small' | 'medium' | 'large';
@@ -16,6 +17,8 @@ export type Vote = {
   reviewer: Reviewer | null; // null for human
   /** Planning poker estimate, only for human votes; null when the voter skipped it. */
   storyPoints?: number | null;
+  /** Lane key for agent and hybrid votes; absent in votes cast before lanes existed. */
+  lane?: string | null;
 };
 
 export type ConsensusLabel = 'strong' | 'majority' | 'split';
@@ -34,6 +37,8 @@ export type Result = {
     reviewer: Reviewer | null;
     /** Median of the human estimates, snapped up to the deck. */
     storyPoints: number | null;
+    /** Most voted lane that passes the risk guard; null when none (the facilitator picks). */
+    lane?: string | null;
   };
 };
 
@@ -44,6 +49,10 @@ export type Decision = {
   iterationLimit: number;
   reviewer: Reviewer | null;
   storyPoints?: number | null;
+  /** Lane key; null for human decisions or when no lanes are configured. */
+  lane?: string | null;
+  /** The lane's mode when decided, to detect a lane changed afterwards. */
+  laneMode?: LaneMode | null;
   note: string;
   consensusPct: number;
   voteCount: number;

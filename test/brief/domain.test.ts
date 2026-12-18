@@ -3,6 +3,8 @@ import { buildBrief, descriptionText, type BriefInput } from '../../src/brief/do
 import { extractAdf } from '../../src/aifit/engine/adf';
 import type { AdfNode, StoredResult } from '../../src/aifit/engine/types';
 import type { DecisionProperty } from '../../src/poker/domain/property';
+import { DEFAULT_LANES } from '../../src/aifit/engine/lanes';
+import { toLaneRef } from '../../src/poker/domain/lanes';
 
 const t = (text: string) => ({ type: 'text', text });
 const doc = {
@@ -108,5 +110,46 @@ describe('descriptionText', () => {
     expect(descriptionText(extractAdf(doc))).toBe(
       'Retry the export when storage returns 503.\n\n### Acceptance criteria\n- Given a 503, when exporting, then retry 3 times',
     );
+  });
+});
+
+describe('buildBrief and lanes (fail closed)', () => {
+  const lanes = DEFAULT_LANES.map(toLaneRef);
+  const laned = (over: Partial<DecisionProperty> = {}) => decision({ lane: 'feature', laneMode: 'plan-first', reviewer: 'agent', ...over });
+
+  it('builds a brief when the lane is unchanged and the rule passes', () => {
+    expect(buildBrief(input({ decision: laned(), lanes })).ok).toBe(true);
+  });
+
+  it('refuses when the lane changed mode since the decision', () => {
+    const switched = lanes.map((l) => (l.key === 'feature' ? { ...l, mode: 'autonomous-run' as const } : l));
+    const b = buildBrief(input({ decision: laned(), lanes: switched }));
+    expect(b).toMatchObject({ ok: false, reason: 'NOT_ROUTABLE' });
+    expect(!b.ok && b.message).toMatch(/^Not ready to hand off: The Feature lane changed/);
+  });
+
+  it('refuses when the lane was removed or no lanes are passed', () => {
+    expect(buildBrief(input({ decision: laned(), lanes: lanes.filter((l) => l.key !== 'feature') }))).toMatchObject({ reason: 'NOT_ROUTABLE' });
+    expect(buildBrief(input({ decision: laned() }))).toMatchObject({ reason: 'NOT_ROUTABLE' });
+  });
+
+  it('refuses an autonomous lane with AI review on a risk-capped item', () => {
+    const b = buildBrief(input({ decision: laned({ lane: 'tests', laneMode: 'autonomous-run' }), lanes }));
+    expect(!b.ok && b.message).toMatch(/Payments risk cap/);
+    expect(buildBrief(input({ decision: laned({ lane: 'tests', laneMode: 'autonomous-run', reviewer: 'human' }), lanes })).ok).toBe(true);
+  });
+
+  it('refuses when a rescore finds one sensitive domain without an AI-Fit cap', () => {
+    const oneDomain = { ...readiness, bandCapped: false };
+    const autonomousAi = laned({ lane: 'tests', laneMode: 'autonomous-run' });
+    const b = buildBrief(input({ decision: autonomousAi, lanes, readiness: oneDomain }));
+    expect(b).toMatchObject({ ok: false, reason: 'NOT_ROUTABLE' });
+    expect(!b.ok && b.message).toBe('Not ready to hand off: Payments risk: an autonomous lane needs a human reviewer, or pick a supervised lane.');
+    const noDomains = { ...readiness, bandCapped: false, criteria: [{ ...readiness.criteria[0], domains: [] }] };
+    expect(buildBrief(input({ decision: autonomousAi, lanes, readiness: noDomains as never })).ok).toBe(true);
+  });
+
+  it('keeps working for decisions without a lane', () => {
+    expect(buildBrief(input({ lanes: [] })).ok).toBe(true);
   });
 });
