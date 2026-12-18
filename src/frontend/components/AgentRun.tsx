@@ -23,6 +23,7 @@ import {
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import type { AgentRunView } from '../../run/resolvers';
+import type { ReviewState, Verdict } from '../../review/domain';
 import { GATE_LABEL, RUN_STATUSES, STATUS_LABEL, type GateResult, type RunDraft, type RunStatus, type RunView } from '../../run/domain';
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string; field?: string } };
@@ -42,7 +43,7 @@ const emptyDraft = (gates: string[]): RunDraft => ({
 
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-const RunCard = ({ r }: { r: RunView }) => (
+const RunCard = ({ r, children }: { r: RunView; children?: React.ReactNode }) => (
   <Stack space="space.075">
     <Inline space="space.100" alignBlock="center" shouldWrap>
       <Lozenge appearance={r.appearance} isBold>
@@ -97,8 +98,122 @@ const RunCard = ({ r }: { r: RunView }) => (
       )}
     </Inline>
     {r.openQuestions && <Text>{`Open questions: ${r.openQuestions}`}</Text>}
+    {children}
   </Stack>
 );
+
+/** The review line of a run: state, who and when, the note, and superseded verdicts. */
+const ReviewLine = ({ s, hideText = false }: { s: ReviewState; hideText?: boolean }) => (
+  <Stack space="space.050">
+    <Inline space="space.100" alignBlock="center" shouldWrap>
+      <Text weight="medium">Review:</Text>
+      <Lozenge appearance={s.appearance}>{s.label}</Lozenge>
+      {!hideText && (
+        <Text size="small" color="color.text.subtle">
+          {s.text}
+        </Text>
+      )}
+    </Inline>
+    {s.reviewedBy && (
+      <Inline space="space.050" alignBlock="center">
+        <Text size="small" color="color.text.subtle">
+          by
+        </Text>
+        <User accountId={s.reviewedBy} />
+      </Inline>
+    )}
+    {s.note && <Text>{`Reviewer's note: ${s.note}`}</Text>}
+    {s.earlier > 0 && (
+      <Text size="small" color="color.text.subtle">{`${s.earlier} earlier ${s.earlier === 1 ? 'verdict' : 'verdicts'} on this run`}</Text>
+    )}
+  </Stack>
+);
+
+const VERDICT_TITLE: Record<Verdict, string> = { approved: 'Approve this run', 'changes-requested': 'Request changes' };
+
+const ReviewModal = ({
+  verdict,
+  run,
+  noteLimit,
+  onClose,
+  onSaved,
+}: {
+  verdict: Verdict;
+  run: RunView;
+  noteLimit: number;
+  onClose: () => void;
+  onSaved: (v: AgentRunView) => void;
+}) => {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const needsNote = verdict === 'changes-requested';
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = (await invoke('review.record', { runId: run.id, verdict, note })) as Envelope<AgentRunView>;
+      if (r.ok) onSaved(r.data);
+      else setError(r.error.message);
+    } catch {
+      setError("Couldn't save the verdict. Earlier verdicts are unchanged. Retry.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal onClose={onClose} label={VERDICT_TITLE[verdict]}>
+      <ModalHeader>
+        <ModalTitle>{VERDICT_TITLE[verdict]}</ModalTitle>
+      </ModalHeader>
+      <ModalBody>
+        <Stack space="space.150">
+          <Inline space="space.100" alignBlock="center" shouldWrap>
+            <Text>Run:</Text>
+            <Lozenge appearance={run.appearance}>{run.statusLabel}</Lozenge>
+            <Text size="small" color="color.text.subtle">{`recorded on ${run.recordedAt.slice(0, 10)}`}</Text>
+          </Inline>
+          {run.pullRequest ? (
+            <Inline space="space.050" alignBlock="center">
+              <Text>Pull request:</Text>
+              <Link href={run.pullRequest} openNewTab>
+                {run.pullRequest}
+              </Link>
+            </Inline>
+          ) : (
+            <Text size="small" color="color.text.subtle">
+              No pull request reported.
+            </Text>
+          )}
+          <Text size="small" color="color.text.subtle">
+            Your verdict is recorded on the work item. It does not change its status, merge or open anything.
+          </Text>
+          <Stack space="space.050">
+            <Label labelFor="review-note">{needsNote ? `What needs to change (up to ${noteLimit} characters)` : `Note (optional, up to ${noteLimit} characters)`}</Label>
+            <TextArea id="review-note" value={note} maxLength={noteLimit} onChange={(e) => setNote(String(e.target.value ?? ''))} />
+          </Stack>
+          {error && (
+            <SectionMessage appearance="error">
+              <Text>{error}</Text>
+            </SectionMessage>
+          )}
+        </Stack>
+      </ModalBody>
+      <ModalFooter>
+        <Button appearance="subtle" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button
+          appearance={needsNote ? 'warning' : 'primary'}
+          onClick={() => void save()}
+          isDisabled={busy || (needsNote && !note.trim())}
+        >
+          {needsNote ? 'Request changes' : 'Approve'}
+        </Button>
+      </ModalFooter>
+    </Modal>
+  );
+};
 
 const RecordModal = ({ view, onClose, onSaved }: { view: Extract<AgentRunView, { available: true }>; onClose: () => void; onSaved: (v: AgentRunView) => void }) => {
   const [draft, setDraft] = useState<RunDraft>(emptyDraft(view.laneGates));
@@ -259,6 +374,7 @@ export const AgentRun = ({ decidedAt }: { decidedAt: string }) => {
   const [res, setRes] = useState<AgentRunView | null>(null);
   const [open, setOpen] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
+  const [verdict, setVerdict] = useState<Verdict | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -288,13 +404,43 @@ export const AgentRun = ({ decidedAt }: { decidedAt: string }) => {
   }
 
   const [latest, ...earlier] = res.runs.current;
+  const rv = res.review;
+  const stateOf = (r: RunView) => rv.states[r.id];
+  const latestReview = latest && rv.latestRunId === latest.id ? (
+    <Stack space="space.075">
+      {stateOf(latest) && (
+        // When this person can't review, the blocker line explains it; the generic "awaiting" text would repeat it.
+        <ReviewLine s={stateOf(latest)!} hideText={!rv.canReview && !!rv.reviewNote && stateOf(latest)!.kind === 'awaiting'} />
+      )}
+      {rv.canReview ? (
+        <Inline space="space.100">
+          <Button appearance="primary" onClick={() => setVerdict('approved')}>
+            Approve
+          </Button>
+          <Button onClick={() => setVerdict('changes-requested')}>Request changes</Button>
+        </Inline>
+      ) : (
+        rv.reviewNote &&
+        rv.reviewNote !== stateOf(latest)?.text && (
+          <Text size="small" color="color.text.subtle">
+            {rv.reviewNote}
+          </Text>
+        )
+      )}
+      {rv.aiReviewNote && (
+        <Text size="small" color="color.text.subtle">
+          {rv.aiReviewNote}
+        </Text>
+      )}
+    </Stack>
+  ) : null;
   return (
     <Stack space="space.100">
       <Heading size="xsmall">Agent run</Heading>
       <Text size="small" color="color.text.subtle">
         {res.selfReport}
       </Text>
-      {latest ? <RunCard r={latest} /> : <Text>{res.noRuns}</Text>}
+      {latest ? <RunCard r={latest}>{latestReview}</RunCard> : <Text>{res.noRuns}</Text>}
       {earlier.length > 0 && (
         <Stack space="space.100">
           <Inline>
@@ -302,7 +448,12 @@ export const AgentRun = ({ decidedAt }: { decidedAt: string }) => {
               {showEarlier ? 'Hide earlier runs' : `Earlier runs (${earlier.length})`}
             </Button>
           </Inline>
-          {showEarlier && earlier.map((r) => <RunCard key={r.id} r={r} />)}
+          {showEarlier &&
+            earlier.map((r) => (
+              <RunCard key={r.id} r={r}>
+                {stateOf(r) && stateOf(r)!.kind !== 'none' && stateOf(r)!.kind !== 'nothing-to-review' && <ReviewLine s={stateOf(r)!} />}
+              </RunCard>
+            ))}
         </Stack>
       )}
       {res.runs.earlierText && (
@@ -320,6 +471,18 @@ export const AgentRun = ({ decidedAt }: { decidedAt: string }) => {
             {res.recordNote}
           </Text>
         )
+      )}
+      {verdict && latest && (
+        <ReviewModal
+          verdict={verdict}
+          run={latest}
+          noteLimit={rv.noteLimit}
+          onClose={() => setVerdict(null)}
+          onSaved={(v) => {
+            setRes(v);
+            setVerdict(null);
+          }}
+        />
       )}
       {open && (
         <RecordModal

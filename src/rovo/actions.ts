@@ -9,6 +9,7 @@ import { candidatesText, decisionText, readinessText, type Candidate } from './f
 import { decisionLaneState, toLaneRef } from '../poker/domain/lanes';
 import { loadSettings } from '../infra/store';
 import { latestRunText, RUNS_PROPERTY_KEY } from '../run/domain';
+import { currentReview, REVIEWS_PROPERTY_KEY } from '../review/domain';
 
 const KEY = /^[A-Z][A-Z0-9_]{0,9}-\d{1,9}$/;
 const PROJECT = /^[A-Z][A-Z0-9_]{0,9}$/;
@@ -44,6 +45,7 @@ export async function rovoGetDelegation(payload: { issueKey?: unknown }) {
       DECISION_PROPERTY_KEY,
       RESULT_PROPERTY_KEY,
       RUNS_PROPERTY_KEY,
+      REVIEWS_PROPERTY_KEY,
     ]);
     const d = (issue.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null;
     const r = (issue.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null;
@@ -55,6 +57,8 @@ export async function rovoGetDelegation(payload: { issueKey?: unknown }) {
     if (r) lines.push(`AI-Fit ${r.score}/100 (${r.band}).`);
     const run = d?.status === 'decided' ? latestRunText(issue.properties?.[RUNS_PROPERTY_KEY], d.decidedAt) : null;
     if (run) lines.push(run);
+    const review = run ? currentReview(issue.properties?.[RUNS_PROPERTY_KEY], issue.properties?.[REVIEWS_PROPERTY_KEY], d!.decidedAt) : null;
+    if (review && review.kind !== 'none') lines.push(`Review: ${review.label}. ${review.text}`);
     if (!d) lines.push('Run Task Poker on the work item to record a decision.');
     return lines.join('\n');
   } catch (e) {

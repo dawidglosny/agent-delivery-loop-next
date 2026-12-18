@@ -12,6 +12,7 @@ import { projectDeliveryStats } from '../outcome/service';
 import type { DeliveryStats } from '../outcome/domain';
 import type { LaneRecord } from '../outcome/lanes';
 import { lastRun, readRuns, RUNS_PROPERTY_KEY, type Appearance } from '../run/domain';
+import { currentReview, REVIEWS_PROPERTY_KEY } from '../review/domain';
 
 export type ProjectRow = {
   id: string;
@@ -30,7 +31,7 @@ export type ProjectRow = {
   /** A risky item in an autonomous lane: a warning only (the guard allowed it, e.g. with a human reviewer). */
   riskWarning: string | null;
   /** Latest agent run of the current decision (self-reported); null when none. */
-  lastRun: { label: string; appearance: Appearance } | null;
+  lastRun: { label: string; appearance: Appearance; review: { label: string; appearance: Appearance; text: string } | null } | null;
   group: Group;
 };
 
@@ -73,16 +74,19 @@ export function toRow(i: SearchIssue, lanes: LaneRef[] = []): ProjectRow {
       : null,
     laneState: ls ? { status: ls.status, name: ls.lane?.name ?? null, reason: ls.reason } : null,
     riskWarning: ls?.status === 'ok' ? laneRiskWarning(ls.lane, toGuardReadiness(r), d?.reviewer) : null,
-    lastRun: lastRunOf(i.properties?.[RUNS_PROPERTY_KEY], d),
+    lastRun: lastRunOf(i.properties?.[RUNS_PROPERTY_KEY], i.properties?.[REVIEWS_PROPERTY_KEY], d),
     group: groupOf({ key: i.key, summary, readiness: r, decision: d, laneState: ls }),
   };
 }
 
-function lastRunOf(raw: unknown, d: DecisionProperty | null): ProjectRow['lastRun'] {
+function lastRunOf(raw: unknown, rawReviews: unknown, d: DecisionProperty | null): ProjectRow['lastRun'] {
   if (d?.status !== 'decided') return null;
   const r = readRuns(raw);
   const last = r.ok ? lastRun(r.runs, d.decidedAt) : null;
-  return last ? { label: last.label, appearance: last.appearance } : null;
+  if (!last) return null;
+  const rv = currentReview(raw, rawReviews, d.decidedAt);
+  const review = rv && rv.kind !== 'nothing-to-review' && rv.kind !== 'none' ? { label: rv.label, appearance: rv.appearance, text: rv.text } : null;
+  return { label: last.label, appearance: last.appearance, review };
 }
 
 const projectKeyOf = (ctx: Ctx) => {
@@ -98,7 +102,7 @@ async function list(projectKey: string): Promise<ProjectView> {
       'user',
       `project = "${projectKey}" AND statusCategory != Done ORDER BY rank ASC`,
       ['summary', 'issuetype', 'status'],
-      [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY, RUNS_PROPERTY_KEY],
+      [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY, RUNS_PROPERTY_KEY, REVIEWS_PROPERTY_KEY],
       LIMIT,
     ),
     projectDeliveryStats(projectKey, lanes).catch((e) => {

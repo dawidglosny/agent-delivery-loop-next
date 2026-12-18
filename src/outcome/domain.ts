@@ -85,6 +85,14 @@ export function nextOutcome(prev: Outcome | null, input: OutcomeInput): Outcome 
   return base;
 }
 
+/**
+ * An outcome with its review rework, derived at read time from `next.adl.reviews` (never stored
+ * in the outcome). Rework counts once per item: reopened OR changes requested, never both.
+ */
+export type Delivered = { outcome: Outcome; reviewRework?: boolean };
+
+export const isReworked = (e: Delivered) => e.outcome.reworkCount > 0 || e.reviewRework === true;
+
 export type OptionStats = { option: Option; delivered: number; reworked: number };
 export type BandStats = { band: Band; delivered: number; reworked: number };
 export type DeliveryStats = {
@@ -93,28 +101,41 @@ export type DeliveryStats = {
   byOption: OptionStats[];
   /** Agent and hybrid deliveries only, by AI-Fit band when tracking started. */
   byBand: BandStats[];
+  /** Where the rework came from (an item can be in both; `reworked` counts it once). */
+  reworkSources: { review: number; reopened: number };
 };
 
 const OPTIONS: Option[] = ['agent', 'hybrid', 'human'];
 const BANDS: Band[] = ['agent', 'hybrid', 'human'];
 
-/** Aggregate delivered outcomes. Rework = reopened at least once after Done. */
-export function deliveryStats(outcomes: Outcome[]): DeliveryStats {
-  const delivered = outcomes.filter((o) => o.doneCount > 0);
-  const reworked = (list: Outcome[]) => list.filter((o) => o.reworkCount > 0).length;
-  const delegated = delivered.filter((o) => o.option !== 'human');
+/** Aggregate delivered outcomes. Rework = reopened after Done, or changes requested in review. */
+export function deliveryStats(items: (Outcome | Delivered)[]): DeliveryStats {
+  const entries: Delivered[] = items.map((x) => ('outcome' in x ? x : { outcome: x }));
+  const delivered = entries.filter((e) => e.outcome.doneCount > 0);
+  const reworked = (list: Delivered[]) => list.filter(isReworked).length;
+  const delegated = delivered.filter((e) => e.outcome.option !== 'human');
   return {
     delivered: delivered.length,
     reworked: reworked(delivered),
     byOption: OPTIONS.map((option) => {
-      const list = delivered.filter((o) => o.option === option);
+      const list = delivered.filter((e) => e.outcome.option === option);
       return { option, delivered: list.length, reworked: reworked(list) };
     }).filter((s) => s.delivered > 0),
     byBand: BANDS.map((band) => {
-      const list = delegated.filter((o) => o.aiFitBand === band);
+      const list = delegated.filter((e) => e.outcome.aiFitBand === band);
       return { band, delivered: list.length, reworked: reworked(list) };
     }).filter((s) => s.delivered > 0),
+    reworkSources: {
+      review: delivered.filter((e) => e.reviewRework === true).length,
+      reopened: delivered.filter((e) => e.outcome.reworkCount > 0).length,
+    },
   };
+}
+
+/** "(1 by review, 1 reopened)", or '' without rework. */
+export function reworkSourceText(s: { review: number; reopened: number }): string {
+  const parts = [s.review ? `${s.review} by review` : '', s.reopened ? `${s.reopened} reopened` : ''].filter(Boolean);
+  return parts.length ? `(${parts.join(', ')})` : '';
 }
 
 /** Share delivered without rework, 0–100. */

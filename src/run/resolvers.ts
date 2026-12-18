@@ -19,6 +19,8 @@ import {
   type RunsView,
 } from './domain';
 import { loadDecision, loadRuns, saveRun } from './service';
+import { AI_REVIEW_NOTE, latestRun, MAX_NOTE, reviewBlocker, reviewState, type ReviewState } from '../review/domain';
+import { loadReviews } from '../review/service';
 
 type Ctx = { accountId?: string; extension?: { issue?: { id?: string | number } } };
 
@@ -36,8 +38,23 @@ export type AgentRunView =
       selfReport: string;
       noRuns: string;
       limits: RunLimits;
+      review: ReviewPanel;
     }
   | { available: false; text: string };
+
+export type ReviewPanel = {
+  /** Review state per shown run id (computed, never stored). */
+  states: Record<string, ReviewState>;
+  /** The run that can be reviewed now: the latest run of the current decision. */
+  latestRunId: string | null;
+  canReview: boolean;
+  /** Why this person can't review the latest run, or why reviewing is off. */
+  reviewNote: string | null;
+  aiReviewNote: string | null;
+  noteLimit: number;
+};
+
+const REVIEWS_UNAVAILABLE = 'Review history unavailable. Reviewing is off so stored verdicts are not overwritten.';
 
 const LIMITS: RunLimits = { summary: MAX_SUMMARY, openQuestions: MAX_QUESTIONS, files: MAX_FILES, fileChars: MAX_FILE_CHARS, evidence: MAX_EVIDENCE };
 const UNAVAILABLE = 'Run history unavailable. Recording is off so stored runs are not overwritten.';
@@ -56,8 +73,14 @@ async function canEdit(issueId: string) {
   return !!p.EDIT_ISSUES;
 }
 
-async function buildView(issueId: string): Promise<AgentRunView> {
-  const [decision, stored, settings, edit] = await Promise.all([loadDecision(issueId), loadRuns(issueId), loadSettings(), canEdit(issueId)]);
+export async function buildView(issueId: string, accountId: string): Promise<AgentRunView> {
+  const [decision, stored, settings, edit, reviews] = await Promise.all([
+    loadDecision(issueId),
+    loadRuns(issueId),
+    loadSettings(),
+    canEdit(issueId),
+    loadReviews(issueId).catch(() => ({ ok: false as const })),
+  ]);
   if (!stored.ok) return { available: false, text: UNAVAILABLE };
   const lane = decision?.lane ? (settings.lanes.find((l) => l.key === decision.lane) ?? null) : null;
   const agentWork = decision !== null && decision.option !== 'human';
@@ -66,13 +89,30 @@ async function buildView(issueId: string): Promise<AgentRunView> {
     : !edit
       ? 'You need edit permission on this work item to record a run.'
       : null;
+  const decidedAt = decision?.decidedAt ?? null;
+  const view = runsView(stored.runs, decidedAt);
+  const latest = agentWork ? latestRun(stored.runs, decidedAt) : null;
+  const states: Record<string, ReviewState> = {};
+  if (reviews.ok) {
+    for (const r of stored.runs.filter((x) => x.decidedAt === decidedAt)) states[r.id] = reviewState(r, stored.runs, reviews.reviews, decidedAt);
+  }
+  const blocker = !reviews.ok ? REVIEWS_UNAVAILABLE : reviewBlocker({ run: latest, accountId, canEdit: edit });
+  const review: ReviewPanel = {
+    states,
+    latestRunId: latest?.id ?? null,
+    canReview: latest !== null && blocker === null,
+    reviewNote: latest ? blocker : null,
+    aiReviewNote: agentWork && decision?.reviewer === 'agent' ? AI_REVIEW_NOTE : null,
+    noteLimit: MAX_NOTE,
+  };
   return {
     available: true,
+    review,
     canRecord: recordNote === null,
     recordNote,
     laneName: lane?.name ?? null,
     laneGates: lane?.gates ?? [],
-    runs: runsView(stored.runs, decision?.decidedAt ?? null),
+    runs: view,
     selfReport: SELF_REPORT,
     noRuns: NO_RUNS,
     limits: LIMITS,
@@ -81,10 +121,11 @@ async function buildView(issueId: string): Promise<AgentRunView> {
 
 export function registerRunResolvers(resolver: Resolver) {
   resolver.define('run.list', async ({ context }) => {
-    const id = issueIdOf(context as Ctx);
-    if (!id) return fail('VALIDATION', 'Open the run results from a work item.');
+    const ctx = context as Ctx;
+    const id = issueIdOf(ctx);
+    if (!id || !ctx.accountId) return fail('VALIDATION', 'Open the run results from a work item.');
     try {
-      const data = await buildView(id);
+      const data = await buildView(id, ctx.accountId);
       log({ fn: 'run.list', code: data.available ? 'OK' : 'UNREADABLE', count: data.available ? data.runs.current.length : undefined });
       return { ok: true as const, data };
     } catch (e) {
@@ -141,7 +182,7 @@ export function registerRunResolvers(resolver: Resolver) {
         return fail('UNREADABLE', UNAVAILABLE);
       }
       log({ fn: 'run.record', code: 'OK', count: saved.runs.length, dropped: v.value.droppedGates.length });
-      return { ok: true as const, data: await buildView(id) };
+      return { ok: true as const, data: await buildView(id, ctx.accountId) };
     } catch (e) {
       const status = statusOf(e);
       log({ fn: 'run.record', code: 'ERROR', status });

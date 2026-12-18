@@ -4,11 +4,12 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     coverage: {
-      include: ['src/aifit/engine/**', 'src/poker/domain/**', 'src/run/domain.ts'],
+      include: ['src/aifit/engine/**', 'src/poker/domain/**', 'src/run/domain.ts', 'src/review/domain.ts'],
       thresholds: {
         'src/aifit/engine/**': { lines: 95 },
         'src/poker/domain/**': { lines: 90 },
         'src/run/domain.ts': { lines: 95 },
+        'src/review/domain.ts': { lines: 95 },
       },
     },
   },

@@ -4,13 +4,13 @@ import { BAND_LABEL } from '../aifit/copy';
 import type { Band, LaneMode } from '../aifit/engine/types';
 import type { DecisionProperty } from '../poker/domain/property';
 import { laneGuard, type GuardReadiness, type LaneRef } from '../poker/domain/lanes';
-import type { Outcome } from './domain';
+import { isReworked, type Outcome } from './domain';
 
 /** Deliveries a lane needs before it is compared with others. Below that we say so and rank nothing. */
 export const MIN_SAMPLE = 5;
 
 /** An outcome with the decision property found on the same work item (for the lane fallback). */
-export type OutcomeEntry = { outcome: Outcome; decision: DecisionProperty | null };
+export type OutcomeEntry = { outcome: Outcome; decision: DecisionProperty | null; reviewRework?: boolean };
 
 export type Tally = { delivered: number; reworked: number };
 
@@ -32,7 +32,7 @@ const delivered = (entries: OutcomeEntry[]) => entries.filter((e) => e.outcome.d
 
 const tally = (list: OutcomeEntry[]): Tally => ({
   delivered: list.length,
-  reworked: list.filter((e) => e.outcome.reworkCount > 0).length,
+  reworked: list.filter(isReworked).length,
 });
 
 /**

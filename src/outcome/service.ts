@@ -6,6 +6,7 @@ import { jira } from '../infra/jira';
 import { deliveryStats, nextOutcome, OUTCOME_PROPERTY_KEY, type DeliveryStats, type Outcome } from './domain';
 import { laneRecords, type LaneRecord, type OutcomeEntry } from './lanes';
 import type { LaneRef } from '../poker/domain/lanes';
+import { REVIEWS_PROPERTY_KEY, reviewRework } from '../review/domain';
 
 type IssueWithProps = {
   fields?: { status?: { statusCategory?: { key?: string } } };
@@ -48,13 +49,20 @@ export async function projectOutcomeEntries(project: string): Promise<{ entries:
     'user',
     `${projectClause(project)} AND nextAdlDelivered > 0 ORDER BY updated DESC`,
     ['summary'],
-    [OUTCOME_PROPERTY_KEY, DECISION_PROPERTY_KEY],
+    [OUTCOME_PROPERTY_KEY, DECISION_PROPERTY_KEY, REVIEWS_PROPERTY_KEY],
     STATS_LIMIT,
   );
   const entries = issues.flatMap((i) => {
     const outcome = i.properties?.[OUTCOME_PROPERTY_KEY] as Outcome | undefined;
     if (!outcome) return [];
-    return [{ outcome, decision: (i.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null }];
+    return [
+      {
+        outcome,
+        decision: (i.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null,
+        // Derived at read time for the outcome's own decision; the outcome property is never changed by a review.
+        reviewRework: reviewRework(i.properties?.[REVIEWS_PROPERTY_KEY], outcome.decidedAt),
+      },
+    ];
   });
   return { entries, truncated: issues.length >= STATS_LIMIT };
 }
@@ -65,5 +73,5 @@ export async function projectDeliveryStats(
   lanes: LaneRef[] = [],
 ): Promise<DeliveryStats & { truncated: boolean; byLane: LaneRecord[] }> {
   const { entries, truncated } = await projectOutcomeEntries(projectKey);
-  return { ...deliveryStats(entries.map((e) => e.outcome)), truncated, byLane: laneRecords(entries, lanes) };
+  return { ...deliveryStats(entries), truncated, byLane: laneRecords(entries, lanes) };
 }

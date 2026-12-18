@@ -20,7 +20,7 @@ import { invoke } from '@forge/bridge';
 import type { ProjectRow, ProjectView } from '../project/resolvers';
 import type { Group } from '../rovo/format';
 import { BAND_APPEARANCE, BAND_LABEL } from '../aifit/copy';
-import { firstTimeRightPct } from '../outcome/domain';
+import { firstTimeRightPct, reworkSourceText } from '../outcome/domain';
 import { reworkPct, type LaneRecord } from '../outcome/lanes';
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
@@ -74,6 +74,11 @@ const DecisionCell = ({
       {run && (
         <Tooltip content="Last agent run, as the agent reported it (not verified).">
           <Lozenge appearance={run.appearance}>{`Run: ${run.label}`}</Lozenge>
+        </Tooltip>
+      )}
+      {run?.review && (
+        <Tooltip content={run.review.text}>
+          <Lozenge appearance={run.review.appearance}>{run.review.label}</Lozenge>
         </Tooltip>
       )}
     </Inline>
@@ -135,7 +140,7 @@ const Outcomes = ({ o }: { o: ProjectView['outcomes'] }) => {
     <Stack space="space.100">
       <Heading size="small">Delivery outcomes</Heading>
       <Text size="small" color="color.text.subtle">
-        Closes the loop: what happened after the Task Poker decision. Delivered = moved to Done. Rework = reopened after Done.
+        Closes the loop: what happened after the Task Poker decision. Delivered = moved to Done. Rework = reopened after Done, or changes requested in review (counted once per item).
       </Text>
       {o.delivered === 0 ? (
         <Text color="color.text.subtle">
@@ -169,6 +174,9 @@ const Outcomes = ({ o }: { o: ProjectView['outcomes'] }) => {
             </Stack>
           )}
         </Inline>
+      )}
+      {o.reworked > 0 && o.reworkSources && (
+        <Text size="small" color="color.text.subtle">{`${o.reworked} reworked ${reworkSourceText(o.reworkSources)}`}</Text>
       )}
       {o.truncated && (
         <Text size="small" color="color.text.subtle">
