@@ -44,7 +44,7 @@ const toDraft = (v: AdminView): SettingsDraft => ({
   maxStoryPoints: v.settings.maxStoryPoints,
   acFieldId: v.settings.acFieldId,
   designDomains: [...v.settings.designDomains],
-  lanes: v.settings.lanes.map((l) => ({ ...l, gates: [...l.gates] })),
+  lanes: v.settings.lanes.map((l) => ({ ...l, gates: [...l.gates], scope: [...l.scope] })),
 });
 
 const NumberField = ({ id, label, value, onChange }: { id: string; label: string; value: number; onChange: (n: number) => void }) => (

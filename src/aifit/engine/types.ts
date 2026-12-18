@@ -70,8 +70,11 @@ export type Settings = {
   designDomains: string[];
   dictionaries: Record<DictionaryKey, string[]>;
   aiDraftEnabled: boolean;
-  /** Version of the lanes shape. Settings saved before lanes existed have neither field. */
-  lanesVersion: 1;
+  /**
+   * Version of the lanes shape. Settings saved before lanes existed have neither field;
+   * v1 lanes have no `scope` and read with an empty one.
+   */
+  lanesVersion: 2;
   lanes: Lane[];
 };
 
@@ -89,6 +92,8 @@ export type Lane = {
   mode: LaneMode;
   /** Checks the agent's work must pass before a human lands it. */
   gates: string[];
+  /** What the agent may change in this lane, one boundary per line (lanes v2; may be empty). */
+  scope: string[];
 };
 
 export type Band = 'agent' | 'hybrid' | 'human';

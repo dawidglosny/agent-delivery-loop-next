@@ -9,9 +9,9 @@ One app, four surfaces:
 | Surface | Where | What it does |
 |---|---|---|
 | **AI-Fit** | Work item → context panel | Scores readiness for an AI agent (0–100) on five criteria, lists the gaps, and fixes the two most common ones in one click (append acceptance criteria, link a design). Re-scores automatically when the work item changes. |
-| **Task Poker** | Work item → context panel | The team votes blind on *human / agent / hybrid*, **lane** (for agent and hybrid), model tier, token budget, iteration limit and **who reviews**. An autonomous lane on a work item that touches a sensitive domain (payments, auth…), is risk-capped or is unscored needs a human reviewer. Reveal, see the distribution and the AI-Fit suggestion, finalize. The decision is stored on the work item and searchable with JQL (`nextTpLane = tests`). |
+| **Task Poker** | Work item → context panel | The team votes blind on *human / agent / hybrid*, **lane** (for agent and hybrid), model tier, token budget, iteration limit and **who reviews**. An autonomous lane on a work item that touches a sensitive domain (payments, auth…), is risk-capped or is unscored needs a human reviewer. Reveal, see the distribution and the AI-Fit suggestion, finalize. The decision is stored on the work item and searchable with JQL (`nextTpLane = tests`). *Hand off to agent* builds the agent brief: the decision, the lane (implementer, mode and how to work, model, verification gates as a checklist, scope), the task, context, risk and a *Report back* template (status `completed`, `failed`, `timeout`, `stalled` or `needs-input`) that the person handing off adds as a comment. |
 | **Delegation board** | Project → app page | All open work items grouped into *Ready for an agent*, *Quick wins*, *Keep human*, *Needs refinement* and *Not scored yet*, with score, gaps, projected score and the team's decision. |
-| **AI-Fit settings** | Jira settings → Apps | Thresholds, criterion weights, issue types, story points and acceptance-criteria fields, design domains, agent lanes (implementer, mode, model, verification gates, autonomous or supervised), and a button that creates demo work items. |
+| **AI-Fit settings** | Jira settings → Apps | Thresholds, criterion weights, issue types, story points and acceptance-criteria fields, design domains, agent lanes (implementer, mode, model, verification gates, scope, autonomous or supervised), and a button that creates demo work items. |
 
 It also ships a **Rovo agent** ("Delegation advisor") and the same three actions as **Rovo MCP tools**.
 
@@ -55,7 +55,7 @@ labels = demo-adl AND aiFitBand = "hybrid"
 tpDecision = "agent" AND tpReviewer = "human"
 ```
 
-**5. Settings.** In **AI-Fit settings**, change a threshold or a weight and save. Scores are recalculated with the new rubric version when a work item is next opened or changed. In *Agent lanes*, add or edit a lane; lane changes never start a new rubric version.
+**5. Settings.** In **AI-Fit settings**, change a threshold or a weight and save. Scores are recalculated with the new rubric version when a work item is next opened or changed. In *Agent lanes*, add or edit a lane; lane changes never start a new rubric version. Lanes saved before the *Scope* field existed (lanes v1) read with an empty scope: add one by hand if you want it in the brief.
 
 **6. Rovo (sites with Rovo enabled).** Open Rovo chat → Agents → **Delegation advisor** and ask *"Which work items in <PROJECT KEY> can we hand to an agent?"* or *"Is <KEY> ready for an agent?"*. The agent only repeats what the app's actions return and never changes work items. The same actions are exposed as Rovo MCP tools under *Agent Delivery Loop*.
 

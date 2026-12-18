@@ -1,10 +1,11 @@
 // Agent brief: the hand-off from a Task Poker decision to the agent (or person)
 // that does the work. Pure and deterministic, no Forge imports.
 import type { AdfExtract } from '../aifit/engine/adf';
-import type { StoredResult } from '../aifit/engine/types';
+import type { Lane, LaneMode, StoredResult } from '../aifit/engine/types';
+import { IMPLEMENTER_NAME, MODE_NAME } from '../aifit/engine/lanes';
 import { BAND_LABEL, domainList, gapCopy } from '../aifit/copy';
 import type { DecisionProperty } from '../poker/domain/property';
-import { decisionLaneState, isRoutable, type LaneRef } from '../poker/domain/lanes';
+import { decisionLaneState, isRoutable, toLaneRef } from '../poker/domain/lanes';
 
 export const MAX_TASK_CHARS = 6000;
 
@@ -22,8 +23,11 @@ export type BriefInput = {
   blockers: BriefBlocker[];
   /** Remote links and links in the description (design, spec). */
   links: string[];
-  /** The admin's current lanes. Missing means none: a decision with a lane then reads as unknown (fail closed). */
-  lanes?: LaneRef[];
+  /**
+   * The admin's current lanes (gates and scope are read live). Missing means none:
+   * a decision with a lane then reads as unknown (fail closed).
+   */
+  lanes?: Lane[];
 };
 
 export type Brief =
@@ -33,6 +37,57 @@ export type Brief =
 const TIER = { small: 'Small', medium: 'Medium', large: 'Large' } as const;
 
 const budget = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+
+/** Statuses the agent reports back; they match the planned run-result statuses (ROADMAP). */
+export const REPORT_STATUSES = ['completed', 'failed', 'timeout', 'stalled', 'needs-input'] as const;
+
+const HOW_TO_WORK: Record<LaneMode, string> = {
+  'plan-first': 'Start with a written plan and wait for a person to approve it before editing files.',
+  edit: 'Ask for confirmation before each batch of edits.',
+  'autonomous-run': 'Work without stopping for confirmation, within the token budget and iteration limit.',
+};
+
+/** Admin text goes in as list items only, so a line cannot add headings to the brief. */
+const item = (text: string) => `- ${text}`;
+
+function laneSection(lane: Lane | null, tier: string): string[] {
+  if (!lane) {
+    return ['## Lane: none', '- Work supervised: write a plan and wait for a person to approve it before editing files.'];
+  }
+  const out = [
+    `## Lane: ${lane.name}`,
+    `- Implementer: ${IMPLEMENTER_NAME[lane.implementer] ?? lane.implementer}`,
+    `- Lane mode: ${MODE_NAME[lane.mode]}. ${HOW_TO_WORK[lane.mode]}`,
+    `- Model: ${lane.model || `the implementer's default (model tier: ${tier})`}`,
+    '',
+    '### Verification gates',
+  ];
+  if (lane.gates.length) {
+    out.push('Run each check and report pass or fail with evidence. The work is not done while a gate fails.');
+    for (const g of lane.gates) out.push(`- [ ] ${g}`);
+  } else {
+    out.push('- No verification gates are set for this lane: a person verifies the result before merge.');
+  }
+  out.push('', '### Scope');
+  if (lane.scope.length) for (const l of lane.scope) out.push(item(l));
+  else out.push('- No lane-specific boundaries. Stay within the task below.');
+  return out;
+}
+
+function reportSection(key: string, lane: Lane | null): string[] {
+  return [
+    '## Report back',
+    `Return this report to the person who handed off the work; they add it as a comment on ${key}.`,
+    `- Status: one of ${REPORT_STATUSES.join(' | ')}`,
+    '- Summary: two or three sentences on what changed',
+    lane && lane.gates.length
+      ? '- Gates: each gate above with pass or fail and the evidence (command and result)'
+      : '- Checks: what you ran to verify the work and the result',
+    '- Files touched:',
+    '- Pull request:',
+    '- Open questions:',
+  ];
+}
 
 /** The description as Markdown-like plain text, keeping headings and lists. */
 export function descriptionText(x: AdfExtract | null): string {
@@ -64,10 +119,13 @@ export function buildBrief(i: BriefInput): Brief {
     return { ok: false, reason: 'HUMAN', message: 'The team decided a human builds this, so there is no agent brief.' };
   }
   // The same lane check as the panel and the board: no brief for a decision that cannot be handed off.
-  const lane = decisionLaneState(d, i.lanes ?? [], i.readiness);
-  if (lane && !isRoutable(lane.status)) {
-    return { ok: false, reason: 'NOT_ROUTABLE', message: `Not ready to hand off: ${lane.reason ?? 'the lane cannot be checked.'}` };
+  const lanes = i.lanes ?? [];
+  const state = decisionLaneState(d, lanes.map(toLaneRef), i.readiness);
+  if (state && !isRoutable(state.status)) {
+    return { ok: false, reason: 'NOT_ROUTABLE', message: `Not ready to hand off: ${state.reason ?? 'the lane cannot be checked.'}` };
   }
+  // Lane details only for a routable lane ("ok"); "none" gets the supervised fallback.
+  const lane = state?.status === 'ok' && state.lane ? lanes.find((l) => l.key === state.lane!.key) ?? null : null;
 
   const r = i.readiness;
   const tier = d.modelTier ? TIER[d.modelTier] : 'any';
@@ -88,6 +146,9 @@ export function buildBrief(i: BriefInput): Brief {
   lines.push(`- Review: ${reviewer} before merge`);
   lines.push(`- Consensus: ${d.consensusPct}% of ${d.voteCount} vote(s), decided ${d.decidedAt.slice(0, 10)}`);
   if (d.note.trim()) lines.push(`- Team note: ${d.note.trim()}`);
+
+  lines.push('');
+  lines.push(...laneSection(lane, tier));
 
   lines.push('');
   lines.push('## Task');
@@ -127,9 +188,12 @@ export function buildBrief(i: BriefInput): Brief {
   lines.push('## Working agreement');
   lines.push(`- Deliver one pull request that references ${i.key}.`);
   lines.push(`- Stop and report if you reach the token budget or ${d.iterationLimit} iterations.`);
-  lines.push(`- If anything is unclear, ask in a comment on ${i.key} instead of guessing.`);
+  lines.push('- If anything is unclear, stop and ask the person who handed off the work instead of guessing.');
   if (open.length) lines.push(`- Do not start until ${open.map((b) => b.key).join(', ')} is done.`);
   lines.push('- Stay within the scope above. Anything marked out of scope stays untouched.');
+
+  lines.push('');
+  lines.push(...reportSection(i.key, lane));
 
   return { ok: true, title: `Agent brief: ${i.key}`, text: lines.join('\n') };
 }

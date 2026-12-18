@@ -1,9 +1,12 @@
 // Agent lanes (ROADMAP "Next: lanes with guardrails"). Pure, no Forge imports.
 import type { Lane, LaneMode, LaneImplementer } from './types';
 
-export const LANES_VERSION = 1;
+/** v2 added `scope`. v1 lanes read with an empty scope (no migration: Next is unreleased). */
+export const LANES_VERSION = 2;
 export const MAX_LANES = 12;
 export const MAX_GATES = 10;
+export const MAX_SCOPE = 10;
+export const MAX_SCOPE_CHARS = 200;
 
 export const LANE_IMPLEMENTERS: LaneImplementer[] = ['claude-code', 'codex', 'cursor', 'copilot', 'rovo-dev', 'other'];
 export const LANE_MODES: LaneMode[] = ['plan-first', 'edit', 'autonomous-run'];
@@ -33,6 +36,7 @@ export const DEFAULT_LANES: Lane[] = [
     model: '',
     mode: 'plan-first',
     gates: ['Unit tests pass', 'Type check passes', 'Human code review'],
+    scope: [],
   },
   {
     key: 'tests',
@@ -41,6 +45,7 @@ export const DEFAULT_LANES: Lane[] = [
     model: '',
     mode: 'autonomous-run',
     gates: ['Unit tests pass', 'No production code changed'],
+    scope: ['Only test files and test fixtures change'],
   },
   {
     key: 'ui',
@@ -49,6 +54,7 @@ export const DEFAULT_LANES: Lane[] = [
     model: '',
     mode: 'plan-first',
     gates: ['Unit tests pass', 'Visual check in light and dark mode', 'Human code review'],
+    scope: ['Only UI components, styles and their tests change'],
   },
   {
     key: 'docs',
@@ -57,6 +63,7 @@ export const DEFAULT_LANES: Lane[] = [
     model: '',
     mode: 'autonomous-run',
     gates: ['Links resolve', 'Only documentation files changed'],
+    scope: ['Only documentation files change'],
   },
 ];
 
@@ -67,6 +74,9 @@ export const DEFAULT_LANES: Lane[] = [
 export const isAutonomous = (lane: Pick<Lane, 'mode'>): boolean => lane.mode === 'autonomous-run';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+/** One line of admin text: inner line breaks and runs of spaces collapse, so it stays one list item. */
+const line = (v: unknown): string => str(v).replace(/\s+/g, ' ');
+const lines = (v: unknown): string[] => (Array.isArray(v) ? v.map(line).filter(Boolean) : []);
 
 /**
  * Coerces one untrusted lane (stored data or an admin draft) into the Lane shape.
@@ -77,11 +87,14 @@ export function coerceLane(raw: unknown): Lane {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   return {
     key: str(r.key).toLowerCase(),
-    name: str(r.name),
+    // Name and model end up in the brief: one line each, so a line break cannot add a heading.
+    name: line(r.name),
     implementer: str(r.implementer) as LaneImplementer,
-    model: str(r.model),
+    model: line(r.model),
     mode: str(r.mode) as LaneMode,
-    gates: Array.isArray(r.gates) ? r.gates.map(str).filter(Boolean) : [],
+    gates: lines(r.gates),
+    // Lanes saved before v2 have no scope: they read with none.
+    scope: lines(r.scope),
   };
 }
 
@@ -90,7 +103,7 @@ export function coerceLane(raw: unknown): Lane {
  * not an array) get the defaults; an empty list saved by an admin stays empty.
  */
 export function readLanes(raw: unknown): Lane[] {
-  if (!Array.isArray(raw)) return DEFAULT_LANES.map((l) => ({ ...l, gates: [...l.gates] }));
+  if (!Array.isArray(raw)) return DEFAULT_LANES.map((l) => ({ ...l, gates: [...l.gates], scope: [...l.scope] }));
   return raw.slice(0, MAX_LANES).map(coerceLane);
 }
 
@@ -115,6 +128,9 @@ export function validateLanes(lanes: Lane[]): LaneError[] {
     if (l.model.length > 60) errors.push({ field: at('model'), message: `${label}: use a model name of at most 60 characters.` });
     if (l.gates.length < 1 || l.gates.length > MAX_GATES || l.gates.some((g) => g.length > 80)) {
       errors.push({ field: at('gates'), message: `${label}: list 1 to ${MAX_GATES} verification gates of at most 80 characters.` });
+    }
+    if (l.scope.length > MAX_SCOPE || l.scope.some((s) => s.length > MAX_SCOPE_CHARS)) {
+      errors.push({ field: at('scope'), message: `${label}: list at most ${MAX_SCOPE} scope lines of at most ${MAX_SCOPE_CHARS} characters.` });
     }
   });
   return errors;

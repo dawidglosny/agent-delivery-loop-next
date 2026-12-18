@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LANES, MAX_LANES, coerceLane, isAutonomous, readLanes, validateLanes } from '../../src/aifit/engine/lanes';
+import { DEFAULT_LANES, MAX_LANES, MAX_SCOPE, MAX_SCOPE_CHARS, coerceLane, isAutonomous, readLanes, validateLanes } from '../../src/aifit/engine/lanes';
 import { DEFAULT_SETTINGS, mergeSettings, nextSettings, scoringFieldsChanged, validateSettings } from '../../src/aifit/engine/settings';
 import type { Lane, Settings } from '../../src/aifit/engine/types';
 import { applyDraft } from '../../src/admin/resolvers';
@@ -74,7 +74,7 @@ describe('reading stored lanes', () => {
     delete old.lanesVersion;
     const s = mergeSettings(old);
     expect(s.lanes).toEqual(DEFAULT_LANES);
-    expect(s.lanesVersion).toBe(1);
+    expect(s.lanesVersion).toBe(2);
     expect(validateSettings(s)).toEqual([]);
   });
 
@@ -95,10 +95,41 @@ describe('reading stored lanes', () => {
   });
 
   it('coerces malformed entries so validation can report them', () => {
-    expect(coerceLane(null)).toEqual({ key: '', name: '', implementer: '', model: '', mode: '', gates: [] });
-    expect(coerceLane({ key: ' Tests ', gates: [' a ', '', 3], autonomous: 'yes' })).toEqual({ key: 'tests', name: '', implementer: '', model: '', mode: '', gates: ['a'] });
+    expect(coerceLane(null)).toEqual({ key: '', name: '', implementer: '', model: '', mode: '', gates: [], scope: [] });
+    expect(coerceLane({ key: ' Tests ', gates: [' a ', '', 3], autonomous: 'yes' })).toEqual({ key: 'tests', name: '', implementer: '', model: '', mode: '', gates: ['a'], scope: [] });
     expect(readLanes('nope')).toEqual(DEFAULT_LANES);
     expect(readLanes(Array(20).fill(DEFAULT_LANES[0]))).toHaveLength(MAX_LANES);
+  });
+});
+
+describe('lane scope (lanes v2)', () => {
+  it('reads v1 lanes saved without a scope with an empty one', () => {
+    const v1 = DEFAULT_LANES.map(({ scope: _scope, ...rest }) => rest);
+    const s = mergeSettings({ lanesVersion: 1, lanes: v1 } as unknown as Partial<Settings>);
+    expect(s.lanesVersion).toBe(2);
+    expect(s.lanes.map((l) => l.scope)).toEqual([[], [], [], []]);
+    expect(validateSettings(s)).toEqual([]);
+  });
+
+  it('defaults give tests, ui and docs a scope, feature none', () => {
+    expect(Object.fromEntries(DEFAULT_LANES.map((l) => [l.key, l.scope.length]))).toEqual({ feature: 0, tests: 1, ui: 1, docs: 1 });
+  });
+
+  it('trims lines, drops empty ones and keeps each line on one line', () => {
+    expect(coerceLane({ scope: ['  Only tests  ', '', 'a\n# heading', 7] }).scope).toEqual(['Only tests', 'a # heading']);
+    expect(coerceLane({ gates: ['x\ny'] }).gates).toEqual(['x y']);
+    expect(coerceLane({ name: 'Tests\n## Injected', model: ' a\n b ' })).toMatchObject({ name: 'Tests ## Injected', model: 'a b' });
+  });
+
+  it('limits the number and length of scope lines', () => {
+    expect(fields([lane({ scope: Array(MAX_SCOPE).fill('s') })])).toEqual([]);
+    expect(fields([lane({ scope: Array(MAX_SCOPE + 1).fill('s') })])).toEqual(['lanes.0.scope']);
+    expect(fields([lane({ scope: ['s'.repeat(MAX_SCOPE_CHARS + 1)] })])).toEqual(['lanes.0.scope']);
+  });
+
+  it('applyDraft coerces the scope', () => {
+    const next = applyDraft(DEFAULT_SETTINGS, { lanes: [{ ...DEFAULT_LANES[1], scope: [' a ', ''] }] as Lane[] });
+    expect(next.lanes[0]!.scope).toEqual(['a']);
   });
 });
 
@@ -114,7 +145,7 @@ describe('applyDraft lanes', () => {
   it('keeps stored lanes when the draft has none and coerces draft lanes', () => {
     expect(applyDraft(DEFAULT_SETTINGS, {}).lanes).toEqual(DEFAULT_SETTINGS.lanes);
     const next = applyDraft(DEFAULT_SETTINGS, { lanes: [{ key: ' QA ', name: 'QA', gates: ['x', ''] } as unknown as Lane] });
-    expect(next.lanes).toEqual([{ key: 'qa', name: 'QA', implementer: '', model: '', mode: '', gates: ['x'] }]);
+    expect(next.lanes).toEqual([{ key: 'qa', name: 'QA', implementer: '', model: '', mode: '', gates: ['x'], scope: [] }]);
     expect(validateSettings(next).map((e) => e.field)).toEqual(['lanes.0.implementer', 'lanes.0.mode']);
   });
 });

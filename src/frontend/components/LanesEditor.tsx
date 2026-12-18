@@ -15,7 +15,15 @@ import {
   Textfield,
   xcss,
 } from '@forge/react';
-import { IMPLEMENTER_NAME, isAutonomous, LANE_IMPLEMENTERS, LANE_MODES, MAX_LANES, MODE_NAME } from '../../aifit/engine/lanes';
+import {
+  IMPLEMENTER_NAME,
+  isAutonomous,
+  LANE_IMPLEMENTERS,
+  LANE_MODES,
+  MAX_LANES,
+  MAX_SCOPE,
+  MODE_NAME,
+} from '../../aifit/engine/lanes';
 import type { Lane } from '../../aifit/engine/types';
 
 const card = xcss({
@@ -37,6 +45,7 @@ const NEW_LANE: Lane = {
   model: '',
   mode: 'plan-first',
   gates: ['Human code review'],
+  scope: [],
 };
 
 type Props = {
@@ -149,6 +158,18 @@ export const LanesEditor = ({ lanes, savedKeys, error, onChange }: Props) => {
                 />
                 <HelperMessage>One check per line. The agent's work must pass them before a human lands it.</HelperMessage>
               </Stack>
+              <Stack space="space.050">
+                <Label labelFor={id('scope')}>Scope</Label>
+                <TextArea
+                  id={id('scope')}
+                  value={lane.scope.join('\n')}
+                  minimumRows={2}
+                  onChange={(e) => update(i, { scope: String(e.target.value ?? '').split('\n') })}
+                />
+                <HelperMessage>
+                  {`Optional. What the agent may change in this lane, one boundary per line (up to ${MAX_SCOPE}). The agent brief lists them.`}
+                </HelperMessage>
+              </Stack>
               {errFor(i)}
             </Stack>
           </Box>
@@ -158,7 +179,7 @@ export const LanesEditor = ({ lanes, savedKeys, error, onChange }: Props) => {
       <Inline>
         <Button
           iconBefore="add"
-          onClick={() => onChange([...lanes, { ...NEW_LANE, gates: [...NEW_LANE.gates] }])}
+          onClick={() => onChange([...lanes, { ...NEW_LANE, gates: [...NEW_LANE.gates], scope: [] }])}
           isDisabled={lanes.length >= MAX_LANES}
         >
           Add lane
