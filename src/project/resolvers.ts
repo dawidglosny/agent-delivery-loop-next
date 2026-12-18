@@ -7,6 +7,8 @@ import { DECISION_PROPERTY_KEY, type DecisionProperty } from '../poker/domain/pr
 import { groupOf, type Group } from '../rovo/format';
 import { jira, JiraError } from '../infra/jira';
 import { hashAccount, takeRateLimit } from '../infra/store';
+import { projectDeliveryStats } from '../outcome/service';
+import type { DeliveryStats } from '../outcome/domain';
 
 export type ProjectRow = {
   id: string;
@@ -23,7 +25,13 @@ export type ProjectRow = {
   group: Group;
 };
 
-export type ProjectView = { projectKey: string; rows: ProjectRow[]; truncated: boolean };
+export type ProjectView = {
+  projectKey: string;
+  rows: ProjectRow[];
+  truncated: boolean;
+  /** Null when the outcome search failed; the board still shows the rows. */
+  outcomes: (DeliveryStats & { truncated: boolean }) | null;
+};
 
 type Ctx = { accountId?: string; extension?: { project?: { key?: string; id?: string | number } } };
 type SearchIssue = {
@@ -61,14 +69,20 @@ const projectKeyOf = (ctx: Ctx) => {
 };
 
 async function list(projectKey: string): Promise<ProjectView> {
-  const issues = await jira.search<SearchIssue>(
-    'user',
-    `project = "${projectKey}" AND statusCategory != Done ORDER BY rank ASC`,
-    ['summary', 'issuetype', 'status'],
-    [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY],
-    LIMIT,
-  );
-  return { projectKey, rows: issues.map(toRow), truncated: issues.length >= LIMIT };
+  const [issues, outcomes] = await Promise.all([
+    jira.search<SearchIssue>(
+      'user',
+      `project = "${projectKey}" AND statusCategory != Done ORDER BY rank ASC`,
+      ['summary', 'issuetype', 'status'],
+      [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY],
+      LIMIT,
+    ),
+    projectDeliveryStats(projectKey).catch((e) => {
+      console.log(JSON.stringify({ fn: 'project.outcomes', code: 'ERROR', status: e instanceof JiraError ? e.status : undefined }));
+      return null;
+    }),
+  ]);
+  return { projectKey, rows: issues.map(toRow), truncated: issues.length >= LIMIT, outcomes };
 }
 
 const fail = (code: string, message: string) => ({ ok: false as const, error: { code, message } });

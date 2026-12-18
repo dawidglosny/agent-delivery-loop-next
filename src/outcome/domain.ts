@@ -1,0 +1,113 @@
+// Delivery outcome of a delegated work item: closes the loop from the Task Poker
+// decision to what actually happened. Pure, no Forge imports.
+import type { Band, StoredResult } from '../aifit/engine/types';
+import type { DecisionProperty } from '../poker/domain/property';
+import type { ModelTier, Option, Reviewer } from '../poker/domain/types';
+
+export const OUTCOME_PROPERTY_KEY = 'adl.outcome';
+
+/** Public contract `adl.outcome`, written by the app on status changes. */
+export type Outcome = {
+  schemaVersion: 1;
+  /** Decision this outcome belongs to; a new decision starts a new outcome. */
+  decidedAt: string;
+  option: Option;
+  modelTier: ModelTier | null;
+  reviewer: Reviewer | null;
+  /** AI-Fit when tracking started, so stats compare the score with the result. */
+  aiFitScore: number | null;
+  aiFitBand: Band | null;
+  state: 'open' | 'done';
+  trackedAt: string;
+  firstDoneAt: string | null;
+  lastDoneAt: string | null;
+  /** Times the item reached a Done status. */
+  doneCount: number;
+  /** Times it left Done again (reopened = rework). */
+  reworkCount: number;
+};
+
+export type OutcomeInput = {
+  decision: DecisionProperty | null;
+  readiness: StoredResult | null;
+  done: boolean;
+  now: string;
+};
+
+/**
+ * Next outcome after a status change, or null when there is nothing to track
+ * (no final decision). Returns `prev` unchanged when the state did not move.
+ */
+export function nextOutcome(prev: Outcome | null, input: OutcomeInput): Outcome | null {
+  const d = input.decision;
+  if (!d || d.status !== 'decided') return null;
+
+  const base: Outcome =
+    prev && prev.decidedAt === d.decidedAt
+      ? prev
+      : {
+          schemaVersion: 1,
+          decidedAt: d.decidedAt,
+          option: d.option,
+          modelTier: d.modelTier,
+          reviewer: d.reviewer,
+          aiFitScore: input.readiness?.score ?? null,
+          aiFitBand: input.readiness?.band ?? null,
+          state: 'open',
+          trackedAt: input.now,
+          firstDoneAt: null,
+          lastDoneAt: null,
+          doneCount: 0,
+          reworkCount: 0,
+        };
+
+  if (input.done && base.state === 'open') {
+    return {
+      ...base,
+      state: 'done',
+      doneCount: base.doneCount + 1,
+      firstDoneAt: base.firstDoneAt ?? input.now,
+      lastDoneAt: input.now,
+    };
+  }
+  if (!input.done && base.state === 'done') {
+    return { ...base, state: 'open', reworkCount: base.reworkCount + 1 };
+  }
+  return base;
+}
+
+export type OptionStats = { option: Option; delivered: number; reworked: number };
+export type BandStats = { band: Band; delivered: number; reworked: number };
+export type DeliveryStats = {
+  delivered: number;
+  reworked: number;
+  byOption: OptionStats[];
+  /** Agent and hybrid deliveries only, by AI-Fit band when tracking started. */
+  byBand: BandStats[];
+};
+
+const OPTIONS: Option[] = ['agent', 'hybrid', 'human'];
+const BANDS: Band[] = ['agent', 'hybrid', 'human'];
+
+/** Aggregate delivered outcomes. Rework = reopened at least once after Done. */
+export function deliveryStats(outcomes: Outcome[]): DeliveryStats {
+  const delivered = outcomes.filter((o) => o.doneCount > 0);
+  const reworked = (list: Outcome[]) => list.filter((o) => o.reworkCount > 0).length;
+  const delegated = delivered.filter((o) => o.option !== 'human');
+  return {
+    delivered: delivered.length,
+    reworked: reworked(delivered),
+    byOption: OPTIONS.map((option) => {
+      const list = delivered.filter((o) => o.option === option);
+      return { option, delivered: list.length, reworked: reworked(list) };
+    }).filter((s) => s.delivered > 0),
+    byBand: BANDS.map((band) => {
+      const list = delegated.filter((o) => o.aiFitBand === band);
+      return { band, delivered: list.length, reworked: reworked(list) };
+    }).filter((s) => s.delivered > 0),
+  };
+}
+
+/** Share delivered without rework, 0–100. */
+export const firstTimeRightPct = (s: { delivered: number; reworked: number }) =>
+  s.delivered === 0 ? 0 : Math.round(((s.delivered - s.reworked) / s.delivered) * 100);

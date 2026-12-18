@@ -4,6 +4,7 @@ import { planJobs, retryDecision, type JiraEvent, type Job } from './events';
 import { scoreForIssue } from './service';
 import { jira, JiraError } from '../infra/jira';
 import { loadSettings } from '../infra/store';
+import { trackOutcome } from '../outcome/service';
 
 export const QUEUE_KEY = 'ai-fit-jobs';
 const queue = new Queue({ key: QUEUE_KEY });
@@ -32,6 +33,11 @@ async function run(job: Job) {
   if (job.kind === 'rescore') {
     const out = await scoreForIssue(job.issueId, await loadSettings(), { as: 'app' });
     log({ fn: 'jobsConsumer', kind: job.kind, issueId: job.issueId, code: out.status === 'scored' ? (out.changed ? 'WRITTEN' : 'UNCHANGED') : 'NOT_APPLICABLE' });
+    return;
+  }
+  if (job.kind === 'outcome') {
+    const code = await trackOutcome(job.issueId);
+    log({ fn: 'jobsConsumer', kind: job.kind, issueId: job.issueId, code });
     return;
   }
   // Issues this one blocks, i.e. dependents whose C4.1 may have changed.

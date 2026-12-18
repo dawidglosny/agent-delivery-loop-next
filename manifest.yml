@@ -73,6 +73,16 @@ modules:
         - { path: reviewer, type: string, searchAlias: tpReviewer }
         - { path: consensusPct, type: number, searchAlias: tpConsensus }
         - { path: decidedAt, type: date, searchAlias: tpDecidedAt }
+    - key: delivery-outcome-index
+      entityType: issue
+      propertyKey: adl.outcome
+      values:
+        - { path: option, type: string, searchAlias: adlOption }
+        - { path: state, type: string, searchAlias: adlState }
+        - { path: doneCount, type: number, searchAlias: adlDelivered }
+        - { path: reworkCount, type: number, searchAlias: adlRework }
+        - { path: aiFitScore, type: number, searchAlias: adlAiFitAtStart }
+        - { path: firstDoneAt, type: date, searchAlias: adlFirstDoneAt }
 
   trigger:
     - key: issue-events

@@ -3,7 +3,8 @@ import type { Settings } from './engine/types';
 
 export type Job =
   | { kind: 'rescore'; issueId: string; attempt?: number }
-  | { kind: 'dependents'; issueKey: string; attempt?: number };
+  | { kind: 'dependents'; issueKey: string; attempt?: number }
+  | { kind: 'outcome'; issueId: string; attempt?: number };
 
 type ChangelogItem = { field?: string; fieldId?: string };
 
@@ -54,6 +55,8 @@ export function planJobs(event: JiraEvent, settings: Settings): Plan {
     // A status change can unblock dependents (AF-FR-04). Every status change
     // queues the dependents check; unchanged scores are not rewritten (dedup).
     if (names.includes('status') && event.issue?.key) jobs.push({ kind: 'dependents', issueKey: event.issue.key });
+    // A status change may deliver or reopen delegated work (delivery outcome).
+    if (names.includes('status')) jobs.push({ kind: 'outcome', issueId: id });
 
     const typeName = event.issue?.fields?.issuetype?.name;
     const enabled = !typeName || settings.enabledIssueTypes.includes(typeName) || names.includes('issuetype');

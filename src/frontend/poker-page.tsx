@@ -20,6 +20,7 @@ import { invoke } from '@forge/bridge';
 import type { ProjectRow, ProjectView } from '../project/resolvers';
 import type { Group } from '../rovo/format';
 import { BAND_APPEARANCE, BAND_LABEL } from '../aifit/copy';
+import { firstTimeRightPct } from '../outcome/domain';
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 
@@ -71,6 +72,55 @@ const GapsCell = ({ r }: { r: ProjectRow }) => {
       <Badge appearance="important">{r.gapCount}</Badge>
       <Text size="small" color="color.text.subtle">{`→ ${r.projectedScore}`}</Text>
     </Inline>
+  );
+};
+
+const Outcomes = ({ o }: { o: ProjectView['outcomes'] }) => {
+  if (!o) return null;
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Delivery outcomes</Heading>
+      <Text size="small" color="color.text.subtle">
+        Closes the loop: what happened after the Task Poker decision. Delivered = moved to Done. Rework = reopened after Done.
+      </Text>
+      {o.delivered === 0 ? (
+        <Text color="color.text.subtle">
+          No decided work item has been delivered yet. Move one with a Task Poker decision to Done to start tracking.
+        </Text>
+      ) : (
+        <Inline space="space.400" shouldWrap>
+          <Stack space="space.050">
+            <Text size="small" color="color.text.subtle">
+              By delegation
+            </Text>
+            {o.byOption.map((s) => (
+              <Inline key={s.option} space="space.100" alignBlock="center">
+                <Lozenge appearance={s.option === 'human' ? 'default' : 'success'}>{OPTION[s.option]}</Lozenge>
+                <Text>{`${s.delivered} delivered · ${firstTimeRightPct(s)}% without rework`}</Text>
+              </Inline>
+            ))}
+          </Stack>
+          {o.byBand.length > 0 && (
+            <Stack space="space.050">
+              <Text size="small" color="color.text.subtle">
+                Agent and hybrid work by AI-Fit at start
+              </Text>
+              {o.byBand.map((s) => (
+                <Inline key={s.band} space="space.100" alignBlock="center">
+                  <Lozenge appearance={BAND_APPEARANCE[s.band]}>{BAND_LABEL[s.band]}</Lozenge>
+                  <Text>{`${s.delivered} delivered · ${s.reworked} reworked · ${firstTimeRightPct(s)}% without rework`}</Text>
+                </Inline>
+              ))}
+            </Stack>
+          )}
+        </Inline>
+      )}
+      {o.truncated && (
+        <Text size="small" color="color.text.subtle">
+          Based on the 100 most recently updated delivered items.
+        </Text>
+      )}
+    </Stack>
   );
 };
 
@@ -206,6 +256,8 @@ const App = () => {
         </Stack>
       </Inline>
 
+      <Outcomes o={res.data.outcomes} />
+
       {notice && (
         <SectionMessage appearance="information">
           <Text>{notice}</Text>
@@ -235,7 +287,7 @@ const App = () => {
         </Text>
       )}
       <Text size="small" color="color.text.subtle">
-        {`Bands: ${BAND_LABEL.agent} ≥ 80 · ${BAND_LABEL.hybrid} 60–79 · ${BAND_LABEL.human} < 60. Search in JQL with aiFitScore, aiFitBand, tpDecision and tpReviewer.`}
+        {`Bands: ${BAND_LABEL.agent} ≥ 80 · ${BAND_LABEL.hybrid} 60–79 · ${BAND_LABEL.human} < 60. Search in JQL with aiFitScore, aiFitBand, tpDecision, tpReviewer, adlDelivered and adlRework.`}
       </Text>
     </Stack>
   );

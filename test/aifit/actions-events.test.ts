@@ -80,9 +80,12 @@ describe('event planning (AF-FR-03, AF-FR-04)', () => {
     expect(planJobs({ eventType: 'avi:jira:updated:issue', issue, changelog: { items: [{ fieldId: 'customfield_10016' }] } }, s).jobs).toHaveLength(1);
   });
 
-  it('a status change queues the dependents check (AC-08) but no re-score', () => {
+  it('a status change queues the dependents check (AC-08) and the outcome, but no re-score', () => {
     expect(planJobs({ eventType: 'avi:jira:updated:issue', issue, changelog: { items: [{ fieldId: 'status' }] } }, S)).toEqual({
-      jobs: [{ kind: 'dependents', issueKey: 'TP-14' }],
+      jobs: [
+        { kind: 'dependents', issueKey: 'TP-14' },
+        { kind: 'outcome', issueId: '10014' },
+      ],
     });
   });
 
