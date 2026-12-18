@@ -69,6 +69,22 @@ export const jira = {
       body: { object: { url, title } },
     }),
 
+  /** Issues matching a JQL query, with fields and entity properties (one page). */
+  search: <T>(as: As, jql: string, fields: string[], properties: string[], maxResults = 50) =>
+    call<{ issues?: T[] }>(as, route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      body: { jql, fields, properties, maxResults },
+    }).then((r) => r?.issues ?? []),
+
+  createIssue: (as: As, fields: Record<string, unknown>) =>
+    call<{ id: string; key: string }>(as, route`/rest/api/3/issue`, { method: 'POST', body: { fields } }),
+
+  createIssueLink: (as: As, typeName: string, inwardKey: string, outwardKey: string) =>
+    call<void>(as, route`/rest/api/3/issueLink`, {
+      method: 'POST',
+      body: { type: { name: typeName }, inwardIssue: { key: inwardKey }, outwardIssue: { key: outwardKey } },
+    }),
+
   /** Issue ids matching a JQL query (one page). */
   async searchIds(as: As, jql: string, maxResults = 50): Promise<string[]> {
     const r = await call<{ issues?: { id: string }[] }>(as, route`/rest/api/3/search/jql`, {
@@ -79,6 +95,28 @@ export const jira = {
   },
 
   /** Permissions of the current user on one issue. */
+  async hasGlobalPermission(permission: string): Promise<boolean> {
+    const r = await call<{ permissions: Record<string, { havePermission: boolean }> }>(
+      'user',
+      route`/rest/api/3/mypermissions?permissions=${permission}`,
+    );
+    return Boolean(r.permissions?.[permission]?.havePermission);
+  },
+
+  listFields: () =>
+    call<{ id: string; name: string; custom: boolean; schema?: { type?: string; custom?: string } }[]>('user', route`/rest/api/3/field`),
+
+  listProjects: () =>
+    call<{ values?: { id: string; key: string; name: string }[] }>('user', route`/rest/api/3/project/search?maxResults=50&orderBy=name`).then(
+      (r) => r?.values ?? [],
+    ),
+
+  projectIssueTypes: (projectKey: string) =>
+    call<{ issueTypes?: { id: string; name: string; subtask?: boolean }[]; values?: { id: string; name: string; subtask?: boolean }[] }>(
+      'user',
+      route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes`,
+    ).then((r) => r?.issueTypes ?? r?.values ?? []),
+
   async myPermissions(issueId: string, permissions: string[]): Promise<Record<string, boolean>> {
     const r = await call<{ permissions: Record<string, { havePermission: boolean }> }>(
       'user',

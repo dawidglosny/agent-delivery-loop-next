@@ -4,6 +4,8 @@ import { RESULT_PROPERTY_KEY } from './aifit/inputs';
 import { registerAifitResolvers } from './aifit/resolvers';
 import { onIssueEvent as aifitOnIssueEvent } from './aifit/jobs';
 import { onIssueDeleted, registerPokerResolvers } from './poker/resolvers';
+import { registerProjectResolvers } from './project/resolvers';
+import { registerAdminResolvers } from './admin/resolvers';
 import { DECISION_PROPERTY_KEY, statusLozenge, type DecisionProperty } from './poker/domain/property';
 import * as pokerStore from './poker/store';
 import { statusFor } from './aifit/copy';
@@ -14,6 +16,8 @@ const resolverDef = new Resolver();
 resolverDef.define('ping', () => ({ ok: true, data: { build: 'd2' } }));
 registerAifitResolvers(resolverDef);
 registerPokerResolvers(resolverDef);
+registerProjectResolvers(resolverDef);
+registerAdminResolvers(resolverDef);
 export const resolver = resolverDef.getDefinitions();
 
 type DynamicPropsPayload = { extension?: { issue?: { id?: string | number } } };
@@ -68,7 +72,4 @@ export const onIssueEvent = async (event: { eventType?: string; issue?: { id?: s
   await aifitOnIssueEvent(event);
 };
 
-const notYet = { message: 'This action is not available yet in this build.' };
-export const rovoGetReadiness = async () => notYet;
-export const rovoGetDelegation = async () => notYet;
-export const rovoListCandidates = async () => notYet;
+export { rovoGetReadiness, rovoGetDelegation, rovoListCandidates } from './rovo/actions';

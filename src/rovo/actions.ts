@@ -1,0 +1,89 @@
+// Rovo actions (spec delta §6). Read-only, run as the user so Jira permissions apply.
+import { RESULT_PROPERTY_KEY } from '../aifit/inputs';
+import type { StoredResult } from '../aifit/engine/types';
+import { DECISION_PROPERTY_KEY, type DecisionProperty } from '../poker/domain/property';
+import { getReadiness } from '../shared/readiness';
+import { jira, JiraError } from '../infra/jira';
+import { candidatesText, decisionText, readinessText, type Candidate } from './format';
+
+const KEY = /^[A-Z][A-Z0-9_]{0,9}-\d{1,9}$/;
+const PROJECT = /^[A-Z][A-Z0-9_]{0,9}$/;
+
+const log = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry));
+
+const errorText = (e: unknown, what: string) => {
+  const status = e instanceof JiraError ? e.status : undefined;
+  log({ fn: 'rovo', code: 'ERROR', status });
+  if (status === 404 || status === 403 || status === 401) return `I can't see ${what}, or it doesn't exist.`;
+  return `I couldn't read ${what} right now. Try again in a moment.`;
+};
+
+const normKey = (v: unknown) => (typeof v === 'string' ? v.trim().toUpperCase() : '');
+
+export async function rovoGetReadiness(payload: { issueKey?: unknown }) {
+  const key = normKey(payload?.issueKey);
+  if (!KEY.test(key)) return 'Give me a work item key such as TP-14.';
+  try {
+    const r = await getReadiness(key, 'fresh', 'user');
+    log({ fn: 'rovoGetReadiness', code: r ? 'OK' : 'NOT_SCORED' });
+    return readinessText(key, r);
+  } catch (e) {
+    return errorText(e, key);
+  }
+}
+
+export async function rovoGetDelegation(payload: { issueKey?: unknown }) {
+  const key = normKey(payload?.issueKey);
+  if (!KEY.test(key)) return 'Give me a work item key such as TP-14.';
+  try {
+    const issue = await jira.getIssue<{ properties?: Record<string, unknown> }>('user', key, ['summary'], [
+      DECISION_PROPERTY_KEY,
+      RESULT_PROPERTY_KEY,
+    ]);
+    const d = (issue.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null;
+    const r = (issue.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null;
+    log({ fn: 'rovoGetDelegation', code: d ? 'OK' : 'NO_DECISION' });
+    const lines = [`${key}: ${decisionText(d)}.`];
+    if (d?.note) lines.push(`Note: ${d.note}`);
+    if (d?.status === 'decided') lines.push(`Decided ${d.decidedAt.slice(0, 10)} after ${d.voteCount} vote(s) in round ${d.round}.`);
+    if (r) lines.push(`AI-Fit ${r.score}/100 (${r.band}).`);
+    if (!d) lines.push('Run Task Poker on the work item to record a decision.');
+    return lines.join('\n');
+  } catch (e) {
+    return errorText(e, key);
+  }
+}
+
+type SearchIssue = { key: string; fields?: { summary?: string }; properties?: Record<string, unknown> };
+
+export async function rovoListCandidates(payload: { projectKey?: unknown; sprint?: unknown }) {
+  const project = normKey(payload?.projectKey);
+  if (!PROJECT.test(project)) return 'Give me a project key such as TP.';
+  const wantsAll = typeof payload?.sprint === 'string' && payload.sprint.trim().toLowerCase() === 'none';
+  const base = `project = "${project}" AND statusCategory != Done`;
+  const order = ' ORDER BY rank ASC';
+  const run = (jql: string) =>
+    jira.search<SearchIssue>('user', jql + order, ['summary'], [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY], 50);
+  try {
+    let scope = 'active sprint';
+    let issues: SearchIssue[] = [];
+    if (!wantsAll) {
+      // Projects without sprints reject openSprints(); fall back to all open items.
+      issues = await run(`${base} AND sprint in openSprints()`).catch(() => []);
+    }
+    if (issues.length === 0) {
+      scope = 'all open work items';
+      issues = await run(base);
+    }
+    const items: Candidate[] = issues.map((i) => ({
+      key: i.key,
+      summary: i.fields?.summary ?? '',
+      readiness: (i.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null,
+      decision: (i.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null,
+    }));
+    log({ fn: 'rovoListCandidates', code: 'OK', count: items.length, scope });
+    return candidatesText(project, scope, items);
+  } catch (e) {
+    return errorText(e, `project ${project}`);
+  }
+}

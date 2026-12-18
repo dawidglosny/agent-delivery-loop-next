@@ -1,0 +1,109 @@
+// Project page list (IA-FR-11): open work items with AI-Fit readiness and the team decision.
+import type Resolver from '@forge/resolver';
+import { RESULT_PROPERTY_KEY } from '../aifit/inputs';
+import type { Band, StoredResult } from '../aifit/engine/types';
+import { enqueue } from '../aifit/jobs';
+import { DECISION_PROPERTY_KEY, type DecisionProperty } from '../poker/domain/property';
+import { groupOf, type Group } from '../rovo/format';
+import { jira, JiraError } from '../infra/jira';
+import { hashAccount, takeRateLimit } from '../infra/store';
+
+export type ProjectRow = {
+  id: string;
+  key: string;
+  summary: string;
+  issueType: string;
+  status: string;
+  score: number | null;
+  band: Band | null;
+  bandCapped: boolean;
+  gapCount: number;
+  projectedScore: number | null;
+  decision: Pick<DecisionProperty, 'status' | 'option' | 'modelTier' | 'reviewer' | 'consensusPct'> | null;
+  group: Group;
+};
+
+export type ProjectView = { projectKey: string; rows: ProjectRow[]; truncated: boolean };
+
+type Ctx = { accountId?: string; extension?: { project?: { key?: string; id?: string | number } } };
+type SearchIssue = {
+  id: string;
+  key: string;
+  fields?: { summary?: string; issuetype?: { name?: string }; status?: { name?: string } };
+  properties?: Record<string, unknown>;
+};
+
+const LIMIT = 100;
+
+export function toRow(i: SearchIssue): ProjectRow {
+  const r = (i.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null;
+  const d = (i.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null;
+  const summary = i.fields?.summary ?? '';
+  return {
+    id: String(i.id),
+    key: i.key,
+    summary,
+    issueType: i.fields?.issuetype?.name ?? '',
+    status: i.fields?.status?.name ?? '',
+    score: r?.score ?? null,
+    band: r?.band ?? null,
+    bandCapped: r?.bandCapped ?? false,
+    gapCount: r?.gaps.length ?? 0,
+    projectedScore: r?.projectedScore ?? null,
+    decision: d ? { status: d.status, option: d.option, modelTier: d.modelTier, reviewer: d.reviewer, consensusPct: d.consensusPct } : null,
+    group: groupOf({ key: i.key, summary, readiness: r, decision: d }),
+  };
+}
+
+const projectKeyOf = (ctx: Ctx) => {
+  const k = ctx.extension?.project?.key;
+  return typeof k === 'string' && /^[A-Z][A-Z0-9_]{0,9}$/.test(k) ? k : null;
+};
+
+async function list(projectKey: string): Promise<ProjectView> {
+  const issues = await jira.search<SearchIssue>(
+    'user',
+    `project = "${projectKey}" AND statusCategory != Done ORDER BY rank ASC`,
+    ['summary', 'issuetype', 'status'],
+    [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY],
+    LIMIT,
+  );
+  return { projectKey, rows: issues.map(toRow), truncated: issues.length >= LIMIT };
+}
+
+const fail = (code: string, message: string) => ({ ok: false as const, error: { code, message } });
+
+export function registerProjectResolvers(resolver: Resolver) {
+  resolver.define('project.list', async ({ context }) => {
+    const key = projectKeyOf(context as Ctx);
+    if (!key) return fail('VALIDATION', 'Open this page from a project.');
+    try {
+      const view = await list(key);
+      console.log(JSON.stringify({ fn: 'project.list', count: view.rows.length, code: 'OK' }));
+      return { ok: true as const, data: view };
+    } catch (e) {
+      const status = e instanceof JiraError ? e.status : undefined;
+      console.log(JSON.stringify({ fn: 'project.list', code: 'ERROR', status }));
+      return fail(status === 403 || status === 404 ? 'FORBIDDEN' : 'INTERNAL', "Couldn't load work items. Retry.");
+    }
+  });
+
+  /** Queue scoring of the listed items that have no score yet (backfill). */
+  resolver.define('project.scoreMissing', async ({ context }) => {
+    const ctx = context as Ctx;
+    const key = projectKeyOf(ctx);
+    if (!key || !ctx.accountId) return fail('VALIDATION', 'Open this page from a project.');
+    if (!(await takeRateLimit(`af:rl:project:${key}:${hashAccount(ctx.accountId)}`, 30_000))) {
+      return fail('RATE_LIMITED', 'Scoring was just started. Wait a moment.');
+    }
+    try {
+      const view = await list(key);
+      const missing = view.rows.filter((r) => r.score === null).map((r) => ({ kind: 'rescore' as const, issueId: r.id }));
+      await enqueue(missing);
+      console.log(JSON.stringify({ fn: 'project.scoreMissing', queued: missing.length, code: 'OK' }));
+      return { ok: true as const, data: { queued: missing.length } };
+    } catch {
+      return fail('INTERNAL', "Couldn't start scoring. Retry.");
+    }
+  });
+}

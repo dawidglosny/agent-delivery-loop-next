@@ -1,8 +1,245 @@
-import React from 'react';
-import ForgeReconciler from '@forge/react';
-import { Placeholder } from './components/Placeholder';
+import React, { useCallback, useEffect, useState } from 'react';
+import ForgeReconciler, {
+  Badge,
+  Box,
+  Button,
+  ButtonGroup,
+  DynamicTable,
+  Heading,
+  Inline,
+  Link,
+  Lozenge,
+  SectionMessage,
+  Spinner,
+  Stack,
+  Text,
+  Tooltip,
+  xcss,
+} from '@forge/react';
+import { invoke } from '@forge/bridge';
+import type { ProjectRow, ProjectView } from '../project/resolvers';
+import type { Group } from '../rovo/format';
+import { BAND_APPEARANCE, BAND_LABEL } from '../aifit/copy';
 
-const App = () => <Placeholder title="Task Poker" body="The sprint session view arrives in the next build." />;
+type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
+
+const GROUPS: { key: Group | 'all'; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'ready', label: 'Ready for an agent' },
+  { key: 'quickWin', label: 'Quick wins' },
+  { key: 'keepHuman', label: 'Keep human' },
+  { key: 'needsWork', label: 'Needs refinement' },
+  { key: 'unscored', label: 'Not scored' },
+];
+
+const OPTION = { human: 'Human', agent: 'Agent', hybrid: 'Hybrid' } as const;
+const TIER = { small: 'S', medium: 'M', large: 'L' } as const;
+
+const DecisionCell = ({ d }: { d: ProjectRow['decision'] }) => {
+  if (!d) return <Text color="color.text.subtle">Not decided</Text>;
+  if (d.status !== 'decided') return <Lozenge appearance="inprogress">Voting</Lozenge>;
+  const label = d.option === 'human' ? 'Human' : `${OPTION[d.option]} · ${d.modelTier ? TIER[d.modelTier] : '?'}`;
+  return (
+    <Inline space="space.050" alignBlock="center">
+      <Lozenge appearance={d.option === 'human' ? 'default' : 'success'}>{label}</Lozenge>
+      <Text size="small" color="color.text.subtle">{`${d.consensusPct}%`}</Text>
+    </Inline>
+  );
+};
+
+const ScoreCell = ({ r }: { r: ProjectRow }) => {
+  if (r.score === null || !r.band) return <Text color="color.text.subtle">—</Text>;
+  return (
+    <Inline space="space.050" alignBlock="center">
+      <Lozenge appearance={BAND_APPEARANCE[r.band]} isBold>
+        {String(r.score)}
+      </Lozenge>
+      {r.bandCapped && (
+        <Tooltip content="Band capped by risk: human review required">
+          <Lozenge appearance="removed">Risk</Lozenge>
+        </Tooltip>
+      )}
+    </Inline>
+  );
+};
+
+const GapsCell = ({ r }: { r: ProjectRow }) => {
+  if (r.score === null) return <Text color="color.text.subtle">—</Text>;
+  if (r.gapCount === 0) return <Text color="color.text.subtle">None</Text>;
+  return (
+    <Inline space="space.050" alignBlock="center">
+      <Badge appearance="important">{r.gapCount}</Badge>
+      <Text size="small" color="color.text.subtle">{`→ ${r.projectedScore}`}</Text>
+    </Inline>
+  );
+};
+
+const head = {
+  cells: [
+    { key: 'item', content: 'Work item', isSortable: true },
+    { key: 'score', content: 'AI-Fit', isSortable: true },
+    { key: 'gaps', content: 'Gaps → projected', isSortable: true },
+    { key: 'decision', content: 'Delegation', isSortable: true },
+    { key: 'reviewer', content: 'Reviewer' },
+    { key: 'status', content: 'Status', isSortable: true },
+  ],
+};
+
+const toTableRow = (r: ProjectRow) => ({
+  key: r.id,
+  cells: [
+    {
+      key: r.key,
+      content: (
+        <Stack space="space.0">
+          <Link href={`/browse/${r.key}`}>{r.key}</Link>
+          <Text size="small">{r.summary.length > 90 ? `${r.summary.slice(0, 90)}…` : r.summary}</Text>
+        </Stack>
+      ),
+    },
+    { key: r.score ?? -1, content: <ScoreCell r={r} /> },
+    { key: r.gapCount, content: <GapsCell r={r} /> },
+    { key: r.decision?.option ?? '', content: <DecisionCell d={r.decision} /> },
+    {
+      key: r.decision?.reviewer ?? '',
+      content:
+        r.decision?.status === 'decided' && r.decision.reviewer ? (
+          <Text>{r.decision.reviewer === 'agent' ? 'AI review' : 'Human review'}</Text>
+        ) : (
+          <Text color="color.text.subtle">—</Text>
+        ),
+    },
+    { key: r.status, content: <Text size="small">{r.status}</Text> },
+  ],
+});
+
+const App = () => {
+  const [res, setRes] = useState<Envelope<ProjectView> | null>(null);
+  const [filter, setFilter] = useState<Group | 'all'>('all');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    try {
+      setRes((await invoke('project.list')) as Envelope<ProjectView>);
+    } catch {
+      setRes({ ok: false, error: { code: 'INTERNAL', message: "Couldn't load work items. Retry." } });
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const scoreMissing = async () => {
+    setBusy(true);
+    const r = (await invoke('project.scoreMissing')) as Envelope<{ queued: number }>;
+    setBusy(false);
+    setNotice(r.ok ? `Scoring ${r.data.queued} work item(s) in the background. Refresh in a few seconds.` : r.error.message);
+  };
+
+  if (!res) return <Spinner label="Loading work items" />;
+  if (!res.ok) {
+    return (
+      <SectionMessage appearance="error" title="Couldn't load work items">
+        <Text>{res.error.message}</Text>
+        <Button onClick={() => void load()}>Retry</Button>
+      </SectionMessage>
+    );
+  }
+
+  const { rows, truncated } = res.data;
+  const count = (g: Group | 'all') => (g === 'all' ? rows.length : rows.filter((r) => r.group === g).length);
+  const shown = filter === 'all' ? rows : rows.filter((r) => r.group === filter);
+  const unscored = count('unscored');
+  const scored = rows.filter((r) => r.score !== null);
+  const avg = scored.length ? Math.round(scored.reduce((a, r) => a + (r.score ?? 0), 0) / scored.length) : null;
+
+  return (
+    <Stack space="space.200">
+      <Inline spread="space-between" alignBlock="center">
+        <Stack space="space.050">
+          <Heading size="medium">Delegation board</Heading>
+          <Text color="color.text.subtle">
+            Which open work items are ready to hand to an AI agent, what to fix first, and what the team decided in Task Poker.
+          </Text>
+        </Stack>
+        <Inline space="space.100">
+          {unscored > 0 && (
+            <Button onClick={() => void scoreMissing()} isDisabled={busy}>
+              {`Score ${unscored} unscored`}
+            </Button>
+          )}
+          <Button appearance="subtle" iconBefore="refresh" onClick={() => void load()} isDisabled={busy}>
+            Refresh
+          </Button>
+        </Inline>
+      </Inline>
+
+      <Inline space="space.300" shouldWrap>
+        <Stack space="space.0">
+          <Text size="small" color="color.text.subtle">
+            Ready for an agent
+          </Text>
+          <Heading size="large">{String(count('ready'))}</Heading>
+        </Stack>
+        <Stack space="space.0">
+          <Text size="small" color="color.text.subtle">
+            Quick wins
+          </Text>
+          <Heading size="large">{String(count('quickWin'))}</Heading>
+        </Stack>
+        <Stack space="space.0">
+          <Text size="small" color="color.text.subtle">
+            Keep human
+          </Text>
+          <Heading size="large">{String(count('keepHuman'))}</Heading>
+        </Stack>
+        <Stack space="space.0">
+          <Text size="small" color="color.text.subtle">
+            Average AI-Fit
+          </Text>
+          <Heading size="large">{avg === null ? '—' : String(avg)}</Heading>
+        </Stack>
+      </Inline>
+
+      {notice && (
+        <SectionMessage appearance="information">
+          <Text>{notice}</Text>
+        </SectionMessage>
+      )}
+
+      <Box xcss={xcss({ overflowX: 'auto' })}>
+        <ButtonGroup label="Filter by group">
+          {GROUPS.map((g) => (
+            <Button key={g.key} isSelected={filter === g.key} onClick={() => setFilter(g.key)}>
+              {`${g.label} (${count(g.key)})`}
+            </Button>
+          ))}
+        </ButtonGroup>
+      </Box>
+
+      <DynamicTable
+        head={head}
+        rows={shown.map(toTableRow)}
+        rowsPerPage={20}
+        isLoading={busy}
+        emptyView={<Text>{filter === 'all' ? 'No open work items in this project.' : 'No work items in this group.'}</Text>}
+      />
+      {truncated && (
+        <Text size="small" color="color.text.subtle">
+          Showing the first 100 open work items in rank order.
+        </Text>
+      )}
+      <Text size="small" color="color.text.subtle">
+        {`Bands: ${BAND_LABEL.agent} ≥ 80 · ${BAND_LABEL.hybrid} 60–79 · ${BAND_LABEL.human} < 60. Search in JQL with aiFitScore, aiFitBand, tpDecision and tpReviewer.`}
+      </Text>
+    </Stack>
+  );
+};
 
 ForgeReconciler.render(
   <React.StrictMode>
