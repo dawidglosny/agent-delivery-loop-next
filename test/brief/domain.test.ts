@@ -110,6 +110,56 @@ describe('descriptionText', () => {
       'Retry the export when storage returns 503.\n\n### Acceptance criteria\n- Given a 503, when exporting, then retry 3 times',
     );
   });
+
+  // KAN-21: inline code stays a code span, so a literal value reads apart from prose.
+  const code = (text: string) => ({ type: 'text', text, marks: [{ type: 'code' }] });
+  const para = (...content: unknown[]) => ({ type: 'paragraph', content });
+  const adf = (...content: unknown[]) => ({ type: 'doc', version: 1, content }) as unknown as AdfNode;
+
+  it('keeps inline code as backticks in paragraphs, list items, task items and headings', () => {
+    const d = adf(
+      { type: 'heading', attrs: { level: 2 }, content: [t('The '), code('next.adl.outcome'), t(' property')] },
+      para(t('An example such as '), code('Status: none'), t(' is a literal value.')),
+      { type: 'bulletList', content: [{ type: 'listItem', content: [para(t('Run '), code('npm test'))] }] },
+      { type: 'taskList', content: [{ type: 'taskItem', content: [t('Check '), code('forge lint')] }] },
+    );
+    expect(descriptionText(extractAdf(d))).toBe(
+      [
+        '### The `next.adl.outcome` property',
+        'An example such as `Status: none` is a literal value.',
+        '- Run `npm test`',
+        '- [ ] Check `forge lint`',
+      ].join('\n'),
+    );
+  });
+
+  it('writes two code spans in one line, and a longer fence around a backtick', () => {
+    const d = adf(para(code('a'), t(' or '), code('b')), para(t('Use '), code('a`b'), t(' or '), code('`x')));
+    expect(descriptionText(extractAdf(d))).toBe('`a` or `b`\nUse ``a`b`` or `` `x ``');
+  });
+
+  it('keeps code blocks indented and plain', () => {
+    const d = adf(para(t('Example:')), { type: 'codeBlock', content: [t('retry(`fn`)')] });
+    expect(descriptionText(extractAdf(d))).toBe('Example:\n    retry(`fn`)');
+  });
+
+  it('renders a description without inline code exactly as before', () => {
+    const d = adf(
+      para(t('Intro with https://a.io/x')),
+      { type: 'heading', attrs: { level: 3 }, content: [t('Steps')] },
+      { type: 'bulletList', content: [{ type: 'listItem', content: [para(t('one'))] }] },
+      { type: 'taskList', content: [{ type: 'taskItem', content: [t('two')] }] },
+      { type: 'codeBlock', content: [t('npm test')] },
+    );
+    const x = extractAdf(d);
+    expect(x.lines.some((l) => 'markdown' in l)).toBe(false);
+    expect(descriptionText(x)).toBe('Intro with https://a.io/x\n\n### Steps\n- one\n- [ ] two\n    npm test');
+  });
+
+  it('falls back to the plain text for a line without markdown', () => {
+    const x = { lines: [{ kind: 'paragraph' as const, text: 'Status: none', textNoCode: '', headingIndex: -1 }], headings: [], links: [], hasCode: true, truncated: false };
+    expect(descriptionText(x)).toBe('Status: none');
+  });
 });
 
 describe('buildBrief and lanes (fail closed)', () => {
