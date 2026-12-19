@@ -1,8 +1,11 @@
 // Agent lanes (ROADMAP "Next: lanes with guardrails"). Pure, no Forge imports.
-import type { Lane, LaneMode, LaneImplementer } from './types';
+import type { Lane, LaneKind, LaneMode, LaneImplementer } from './types';
 
-/** v2 added `scope`. v1 lanes read with an empty scope (no migration: Next is unreleased). */
-export const LANES_VERSION = 2;
+/**
+ * v2 added `scope`, v3 `kind`. v1 lanes read with an empty scope; lanes without a kind get one
+ * inferred from the default keys (tests, docs, ui), every other lane `any` (no fit check).
+ */
+export const LANES_VERSION = 3;
 export const MAX_LANES = 12;
 export const MAX_GATES = 10;
 export const MAX_SCOPE = 10;
@@ -26,6 +29,16 @@ export const MODE_NAME: Record<LaneMode, string> = {
   'autonomous-run': 'Autonomous run',
 };
 
+export const LANE_KINDS: LaneKind[] = ['any', 'tests', 'docs', 'ui'];
+export const KIND_NAME: Record<LaneKind, string> = {
+  any: 'Any work',
+  tests: 'Tests only',
+  docs: 'Docs only',
+  ui: 'UI and its tests',
+};
+/** The kind a lane saved before v3 gets: only the default keys are inferred. */
+const INFERRED_KIND: Record<string, LaneKind> = { tests: 'tests', docs: 'docs', ui: 'ui' };
+
 export const LANE_KEY = /^[a-z][a-z0-9-]{1,23}$/;
 
 export const DEFAULT_LANES: Lane[] = [
@@ -37,6 +50,7 @@ export const DEFAULT_LANES: Lane[] = [
     mode: 'plan-first',
     gates: ['Unit tests pass', 'Type check passes', 'Human code review'],
     scope: [],
+    kind: 'any',
   },
   {
     key: 'tests',
@@ -46,6 +60,7 @@ export const DEFAULT_LANES: Lane[] = [
     mode: 'autonomous-run',
     gates: ['Unit tests pass', 'No production code changed'],
     scope: ['Only test files and test fixtures change'],
+    kind: 'tests',
   },
   {
     key: 'ui',
@@ -55,6 +70,7 @@ export const DEFAULT_LANES: Lane[] = [
     mode: 'plan-first',
     gates: ['Unit tests pass', 'Visual check in light and dark mode', 'Human code review'],
     scope: ['Only UI components, styles and their tests change'],
+    kind: 'ui',
   },
   {
     key: 'docs',
@@ -64,6 +80,7 @@ export const DEFAULT_LANES: Lane[] = [
     mode: 'autonomous-run',
     gates: ['Links resolve', 'Only documentation files changed'],
     scope: ['Only documentation files change'],
+    kind: 'docs',
   },
 ];
 
@@ -95,6 +112,8 @@ export function coerceLane(raw: unknown): Lane {
     gates: lines(r.gates),
     // Lanes saved before v2 have no scope: they read with none.
     scope: lines(r.scope),
+    // Lanes saved before v3 have no kind: inferred for the default keys, otherwise any (no check).
+    kind: LANE_KINDS.includes(r.kind as LaneKind) ? (r.kind as LaneKind) : r.kind === undefined ? (INFERRED_KIND[str(r.key).toLowerCase()] ?? 'any') : 'any',
   };
 }
 

@@ -26,6 +26,7 @@ import {
 import { invoke } from '@forge/bridge';
 import { IMPLEMENTER_NAME, isAutonomous, MODE_NAME } from '../../aifit/engine/lanes';
 import { isRoutable, laneGuard, laneRiskWarning, toGuardReadiness, type GuardReadiness, type LaneRef } from '../../poker/domain/lanes';
+import { laneFit, type FitReadiness, type LaneFit } from '../../poker/domain/fit';
 import { decisionLabel } from '../../poker/domain/property';
 import {
   DEFAULT_AGENT_VOTE,
@@ -144,6 +145,7 @@ const LanePicker = ({
   disabled,
   records,
   readiness,
+  fit,
 }: {
   p: Params;
   lanes: LaneRef[];
@@ -151,8 +153,10 @@ const LanePicker = ({
   disabled?: boolean;
   records?: Records;
   readiness: GuardReadiness;
+  fit?: FitReadiness;
 }) => {
   const warning = laneRiskWarning(lanes.find((l) => l.key === p.lane) ?? null, readiness, p.reviewer);
+  const laneFitNow = laneFit(lanes.find((l) => l.key === p.lane), fit);
   return lanes.length === 0 ? (
     <Text size="small" color="color.text.subtle">
       No lanes are set up, so this decision has no lane. A Jira admin can add lanes in AI-Fit settings (Next).
@@ -174,9 +178,18 @@ const LanePicker = ({
           {warning}
         </Text>
       )}
+      <FitLine fit={laneFitNow} />
     </Stack>
   );
 };
+
+/** Lane-vs-task fit: a warning on a mismatch, a quiet line otherwise. Never a blocker. */
+const FitLine = ({ fit }: { fit: LaneFit }) =>
+  fit.status === 'na' ? null : (
+    <Text size="small" color={fit.status === 'mismatch' ? 'color.text.warning' : 'color.text.subtle'}>
+      {fit.reason}
+    </Text>
+  );
 
 // ---------- building blocks
 
@@ -241,12 +254,14 @@ const ParamsEditor = ({
   readiness,
   blockedNote,
   records,
+  fit,
 }: {
   p: Params;
   onChange: (p: Params) => void;
   disabled?: boolean;
   lanes: LaneRef[];
   readiness: GuardReadiness;
+  fit?: FitReadiness;
   records?: Records;
   /** Shown under a blocker, e.g. that an earlier vote stays when this draft is not sent. */
   blockedNote?: string;
@@ -258,7 +273,7 @@ const ParamsEditor = ({
   const blocker = blockerOf(p, lanes, readiness);
   return (
     <Stack space="space.150">
-      <LanePicker p={p} lanes={lanes} onChange={onChange} disabled={disabled} records={records} readiness={readiness} />
+      <LanePicker p={p} lanes={lanes} onChange={onChange} disabled={disabled} records={records} readiness={readiness} fit={fit} />
       <Inline space="space.200" shouldWrap alignBlock="end">
         <Stack space="space.050">
           <Text size="small" weight="medium">
@@ -591,6 +606,7 @@ export const PokerSession = () => {
               disabled={busy}
               lanes={lanes}
               readiness={guardReadiness}
+              fit={view!.readiness}
               records={records}
               blockedNote={me.myVote ? 'Not sent: your earlier vote stays.' : undefined}
             />
@@ -723,7 +739,7 @@ export const PokerSession = () => {
                 It's a tie. Pick the option.
               </Text>
             )}
-            <ParamsEditor p={final} onChange={setFinal} disabled={busy} lanes={lanes} readiness={guardReadiness} records={records} />
+            <ParamsEditor p={final} onChange={setFinal} disabled={busy} lanes={lanes} readiness={guardReadiness} fit={view!.readiness} records={records} />
             <Stack space="space.050">
               <Label labelFor="tp-note">Note (optional)</Label>
               <Textfield id="tp-note" value={note} maxLength={280} onChange={(e) => setNote(String(e.target.value ?? ''))} />
@@ -767,6 +783,7 @@ export const PokerSession = () => {
             <Text size="small" color="color.text.subtle">{`${d.consensusPct}% consensus · ${d.voteCount} votes`}</Text>
           </Inline>
           <Text>{paramsText(d, lanes)}</Text>
+          {d.option !== 'human' && <FitLine fit={laneFit(lanes.find((l) => l.key === d.lane), view!.readiness)} />}
           {d.note && <Text>{`Note: ${d.note}`}</Text>}
           <Inline space="space.050" alignBlock="center">
             <Text size="small" color="color.text.subtle">

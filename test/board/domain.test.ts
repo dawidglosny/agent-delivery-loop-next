@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LANES } from '../../src/aifit/engine/lanes';
+import type { StoredResult } from '../../src/aifit/engine/types';
 import { toLaneRef, type LaneRef } from '../../src/poker/domain/lanes';
 import { toProperty, type DecisionProperty } from '../../src/poker/domain/property';
 import type { Decision } from '../../src/poker/domain/types';
@@ -111,6 +112,27 @@ describe('stateOf: columns and precedence', () => {
     expect(c).toMatchObject({ column: 'ready', lane: 'tests', label: expect.stringContaining('Tests') });
     expect(c.reason).toContain('the AI-Fit score is checked again at hand-off');
     expect(card({ decision: decision({ lane: null, laneMode: null }) })).toMatchObject({ column: 'ready', lane: NO_LANE, reason: expect.stringContaining('no lane') });
+  });
+
+  it('tags a lane-fit mismatch and run files outside the lane, without moving the card', () => {
+    const scored = { score: 90, band: 'agent', bandCapped: false, criteria: [], isEmpty: false } as unknown as StoredResult;
+    const mismatch = card({ readiness: { ...scored, paths: [{ path: 'services/export/worker.ts', kind: 'code' }] } as StoredResult });
+    expect(mismatch.column).toBe('ready');
+    expect(mismatch.tags).toContainEqual({
+      label: 'Lane fit?',
+      appearance: 'moved',
+      tooltip: 'May not fit the Tests lane: it only changes test files, and this work item names services/export/worker.ts.',
+    });
+    // Unknown fit (no paths read yet) is never a tag; a fitting item gets none either.
+    expect(card({ readiness: scored }).tags.some((t) => t.label === 'Lane fit?')).toBe(false);
+    expect(card({ readiness: { ...scored, paths: [{ path: 'test/a.test.ts', kind: 'test' }] } as StoredResult }).tags.some((t) => t.label === 'Lane fit?')).toBe(false);
+
+    const outside = card({ runs: runs(run('r1', { files: ['test/a.test.ts', 'src/pay.ts'] })) });
+    expect(outside.column).toBe('review');
+    expect(outside.tags).toContainEqual({ label: 'Outside lane', appearance: 'moved', tooltip: '1 file outside the Tests lane: src/pay.ts.' });
+    const relay = card({ runs: runs(run('r1', { files: ['src/pay.ts'], source: { kind: 'delegate-relay', version: 1, tool: 'codex' } })) });
+    expect(relay.tags.find((t) => t.label === 'Outside lane')?.tooltip).toContain('(the relay lists the whole working tree)');
+    expect(card({ runs: runs(run('r1', { files: ['test/a.test.ts'] })) }).tags.some((t) => t.label === 'Outside lane')).toBe(false);
   });
 
   it('tags a Ready card that is in progress in Jira, without moving it', () => {

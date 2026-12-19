@@ -62,6 +62,11 @@ const RunCard = ({ r, children }: { r: RunView; children?: React.ReactNode }) =>
         {r.sourceText}
       </Text>
     )}
+    {r.outsideText && (
+      <Text size="small" color="color.text.warning">
+        {r.outsideText}
+      </Text>
+    )}
     <Text>{r.summary}</Text>
     {r.gates.length > 0 && (
       <Stack space="space.025">
@@ -188,6 +193,11 @@ const ReviewModal = ({
           ) : (
             <Text size="small" color="color.text.subtle">
               No pull request reported.
+            </Text>
+          )}
+          {run.outsideText && (
+            <Text size="small" color="color.text.warning">
+              {run.outsideText}
             </Text>
           )}
           <Text size="small" color="color.text.subtle">

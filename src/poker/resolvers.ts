@@ -124,7 +124,7 @@ async function storedReadiness(issueId: string): Promise<Readiness> {
 function readiness(r: Readiness): ReadinessSummary {
   if (!r) return null;
   const capDomains = r.criteria.flatMap((c) => c.domains ?? []);
-  return { score: r.score, band: r.band, bandCapped: r.bandCapped, gapCount: r.gapCount, capDomains };
+  return { score: r.score, band: r.band, bandCapped: r.bandCapped, gapCount: r.gapCount, capDomains, paths: r.paths, isEmpty: r.isEmpty };
 }
 
 async function view(l: Loaded, session: Session | null, votes?: Vote[]): Promise<PokerEnvelope<SessionView>> {

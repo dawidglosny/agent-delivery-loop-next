@@ -5,7 +5,7 @@ import type { Lane, LaneMode, RiskDomain } from '../../aifit/engine/types';
 import type { Option, Reviewer } from './types';
 
 /** What Task Poker needs to know about a lane (a trimmed copy of the admin's Lane). */
-export type LaneRef = Pick<Lane, 'key' | 'name' | 'implementer' | 'mode' | 'scope'> & { gateCount: number };
+export type LaneRef = Pick<Lane, 'key' | 'name' | 'implementer' | 'mode' | 'scope'> & { gateCount: number; kind?: Lane['kind'] };
 
 export const toLaneRef = (l: Lane): LaneRef => ({
   key: l.key,
@@ -14,6 +14,7 @@ export const toLaneRef = (l: Lane): LaneRef => ({
   mode: l.mode,
   scope: [...l.scope],
   gateCount: l.gates.length,
+  kind: l.kind,
 });
 
 /**

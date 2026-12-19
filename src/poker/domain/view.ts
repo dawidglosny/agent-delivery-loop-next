@@ -1,3 +1,4 @@
+import type { PathHint } from '../../aifit/engine/paths';
 import type { RiskDomain } from '../../aifit/engine/types';
 import { laneStatus, toGuardReadiness, type LaneRef, type LaneState } from './lanes';
 import type { Decision, HistoryItem, Result, Role, Session, SessionState, Vote } from './types';
@@ -9,6 +10,9 @@ export type ReadinessSummary = {
   gapCount: number;
   /** Sensitive domains AI-Fit found (C5); the lane guard names them. */
   capDomains?: RiskDomain[];
+  /** Files the work item names, for the lane-fit warning. Missing on results saved before the check. */
+  paths?: PathHint[];
+  isEmpty?: boolean;
 } | null;
 
 export type SessionView = {

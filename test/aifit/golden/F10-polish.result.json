@@ -65,5 +65,6 @@
     }
   ],
   "inputHash": "sha256:7dbe9fd748e94014b213a988c3b8eda4422696b57b116e2b51d71ce09fbb2d59",
-  "truncated": false
+  "truncated": false,
+  "paths": []
 }

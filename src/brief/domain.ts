@@ -1,5 +1,6 @@
 // Agent brief: the hand-off from a Task Poker decision to the agent (or person)
 // that does the work. Pure and deterministic, no Forge imports.
+import { fitBriefNote, laneFit } from '../poker/domain/fit';
 import type { AdfExtract } from '../aifit/engine/adf';
 import type { Lane, LaneMode, StoredResult } from '../aifit/engine/types';
 import { IMPLEMENTER_NAME, MODE_NAME } from '../aifit/engine/lanes';
@@ -60,7 +61,7 @@ function riskLine(r: LaneRisk): string {
   return `- Warning: this work item touches ${domainList(r.domains)}. ${stop} those areas, even in autonomous mode.`;
 }
 
-function laneSection(lane: Lane | null, tier: string, risk: LaneRisk | null): string[] {
+function laneSection(lane: Lane | null, tier: string, risk: LaneRisk | null, fitNote: string | null = null): string[] {
   if (!lane) {
     return ['## Lane: none', '- Work supervised: write a plan and wait for a person to approve it before editing files.'];
   }
@@ -82,6 +83,7 @@ function laneSection(lane: Lane | null, tier: string, risk: LaneRisk | null): st
   out.push('', '### Scope');
   if (lane.scope.length) for (const l of lane.scope) out.push(item(l));
   else out.push('- No lane-specific boundaries. Stay within the task below.');
+  if (fitNote) out.push(`- Note: ${fitNote}`);
   return out;
 }
 
@@ -159,7 +161,7 @@ export function buildBrief(i: BriefInput): Brief {
   if (d.note.trim()) lines.push(`- Team note: ${d.note.trim()}`);
 
   lines.push('');
-  lines.push(...laneSection(lane, tier, laneRisk(lane, toGuardReadiness(i.readiness))));
+  lines.push(...laneSection(lane, tier, laneRisk(lane, toGuardReadiness(i.readiness)), fitBriefNote(laneFit(lane, i.readiness))));
 
   lines.push('');
   lines.push('## Task');

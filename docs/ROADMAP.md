@@ -30,7 +30,7 @@ Today "agent" is a single option. Real teams split work by risk and specialty, w
 - **Pull-based MCP / Rovo tools.** Fetch the next ready item for a lane, pull its brief and report the run result, without giving agents repository credentials or merge rights through Jira.
 - **AI-Fit calibration.** Compare readiness scores at decision time (already stored as `nextAdlAiFitAtStart`) with outcomes, to tune thresholds and catch false positives.
 - **Team analytics and opt-in drafting.** Cost, rework and first-time-right by lane, model tier and AI-Fit band; optional, admin-gated AI drafting of acceptance criteria and briefs.
-- **Lane-vs-task fit.** A structured check that a task fits its lane (for example, a tests lane whose task changes production code), from lane kinds and detected paths, instead of free-text heuristics.
+- **Lane-vs-task fit.** A structured check that a task fits its lane (for example, a tests lane whose task changes production code), from lane kinds and detected paths, instead of free-text heuristics. *Status: done (first version). Lanes have a kind (any, tests, docs or UI and its tests; lanes v3). AI-Fit stores up to 5 file paths named in the work item with their class, and Task Poker, the decision, the brief and the board warn when one is outside the lane's kind ("May not fit the Tests lane: … names services/export/worker.ts"). A run's files are checked the same way. A warning only: routing, the lane guard and the hand-off gate are unchanged, and "unknown" is never shown as fitting.*
 - **Marketplace listing.**
 
 ## Principles we keep

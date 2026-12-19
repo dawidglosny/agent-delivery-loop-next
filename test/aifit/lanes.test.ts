@@ -74,7 +74,7 @@ describe('reading stored lanes', () => {
     delete old.lanesVersion;
     const s = mergeSettings(old);
     expect(s.lanes).toEqual(DEFAULT_LANES);
-    expect(s.lanesVersion).toBe(2);
+    expect(s.lanesVersion).toBe(3);
     expect(validateSettings(s)).toEqual([]);
   });
 
@@ -95,8 +95,8 @@ describe('reading stored lanes', () => {
   });
 
   it('coerces malformed entries so validation can report them', () => {
-    expect(coerceLane(null)).toEqual({ key: '', name: '', implementer: '', model: '', mode: '', gates: [], scope: [] });
-    expect(coerceLane({ key: ' Tests ', gates: [' a ', '', 3], autonomous: 'yes' })).toEqual({ key: 'tests', name: '', implementer: '', model: '', mode: '', gates: ['a'], scope: [] });
+    expect(coerceLane(null)).toEqual({ key: '', name: '', implementer: '', model: '', mode: '', gates: [], scope: [], kind: 'any' });
+    expect(coerceLane({ key: ' Tests ', gates: [' a ', '', 3], autonomous: 'yes' })).toEqual({ key: 'tests', name: '', implementer: '', model: '', mode: '', gates: ['a'], scope: [], kind: 'tests' });
     expect(readLanes('nope')).toEqual(DEFAULT_LANES);
     expect(readLanes(Array(20).fill(DEFAULT_LANES[0]))).toHaveLength(MAX_LANES);
   });
@@ -104,9 +104,10 @@ describe('reading stored lanes', () => {
 
 describe('lane scope (lanes v2)', () => {
   it('reads v1 lanes saved without a scope with an empty one', () => {
-    const v1 = DEFAULT_LANES.map(({ scope: _scope, ...rest }) => rest);
+    const v1 = DEFAULT_LANES.map(({ scope: _scope, kind: _kind, ...rest }) => rest);
     const s = mergeSettings({ lanesVersion: 1, lanes: v1 } as unknown as Partial<Settings>);
-    expect(s.lanesVersion).toBe(2);
+    expect(s.lanesVersion).toBe(3);
+    expect(s.lanes.map((l) => l.kind)).toEqual(['any', 'tests', 'ui', 'docs']);
     expect(s.lanes.map((l) => l.scope)).toEqual([[], [], [], []]);
     expect(validateSettings(s)).toEqual([]);
   });
@@ -133,6 +134,31 @@ describe('lane scope (lanes v2)', () => {
   });
 });
 
+describe('lane kind (lanes v3)', () => {
+  it('reads v2 lanes without a kind: default keys inferred, every other lane any', () => {
+    const v2 = [...DEFAULT_LANES, lane({ key: 'tests-e2e', name: 'E2E' })].map(({ kind: _kind, ...rest }) => rest);
+    const s = mergeSettings({ lanesVersion: 2, lanes: v2 } as unknown as Partial<Settings>);
+    expect(s.lanes.map((l) => [l.key, l.kind])).toEqual([
+      ['feature', 'any'],
+      ['tests', 'tests'],
+      ['ui', 'ui'],
+      ['docs', 'docs'],
+      ['tests-e2e', 'any'],
+    ]);
+    expect(validateSettings(s)).toEqual([]);
+  });
+
+  it('keeps a saved kind, and reads an unknown one as any', () => {
+    expect(coerceLane({ key: 'tests', kind: 'any' }).kind).toBe('any');
+    expect(coerceLane({ key: 'qa', kind: 'docs' }).kind).toBe('docs');
+    expect(coerceLane({ key: 'tests', kind: 'e2e' }).kind).toBe('any');
+  });
+
+  it('defaults map the four lanes to their kinds', () => {
+    expect(Object.fromEntries(DEFAULT_LANES.map((l) => [l.key, l.kind]))).toEqual({ feature: 'any', tests: 'tests', ui: 'ui', docs: 'docs' });
+  });
+});
+
 describe('lanes and the rubric', () => {
   it('changing lanes does not start a new rubric version', () => {
     const changed: Settings = { ...DEFAULT_SETTINGS, lanes: [lane({ key: 'only' })] };
@@ -145,7 +171,7 @@ describe('applyDraft lanes', () => {
   it('keeps stored lanes when the draft has none and coerces draft lanes', () => {
     expect(applyDraft(DEFAULT_SETTINGS, {}).lanes).toEqual(DEFAULT_SETTINGS.lanes);
     const next = applyDraft(DEFAULT_SETTINGS, { lanes: [{ key: ' QA ', name: 'QA', gates: ['x', ''] } as unknown as Lane] });
-    expect(next.lanes).toEqual([{ key: 'qa', name: 'QA', implementer: '', model: '', mode: '', gates: ['x'], scope: [] }]);
+    expect(next.lanes).toEqual([{ key: 'qa', name: 'QA', implementer: '', model: '', mode: '', gates: ['x'], scope: [], kind: 'any' }]);
     expect(validateSettings(next).map((e) => e.field)).toEqual(['lanes.0.implementer', 'lanes.0.mode']);
   });
 });

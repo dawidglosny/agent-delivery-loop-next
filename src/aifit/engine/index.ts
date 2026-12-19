@@ -1,4 +1,6 @@
+import { extractAdf, plainText } from './adf';
 import { extractFeatures } from './features';
+import { extractPaths } from './paths';
 import { inputHash } from './hash';
 import { score } from './rubric';
 import type { IssueInputs, ScoreResult, Settings } from './types';
@@ -6,13 +8,16 @@ import type { IssueInputs, ScoreResult, Settings } from './types';
 export * from './types';
 export { DEFAULT_SETTINGS, effectiveRubricVersion, nextSettings, validateSettings } from './settings';
 export { inputHash } from './hash';
+export { extractPaths, pathKind, type PathHint, type PathKind } from './paths';
 
 export const isApplicable = (issueTypeName: string, settings: Settings): boolean =>
   settings.enabledIssueTypes.includes(issueTypeName);
 
 /** Pure, deterministic scoring: same inputs and settings, same result (AF-FR-07). */
 export function scoreIssue(inputs: IssueInputs, settings: Settings): ScoreResult {
-  return score(extractFeatures(inputs, settings), settings, inputHash(inputs));
+  const result = score(extractFeatures(inputs, settings), settings, inputHash(inputs));
+  // File paths named in the summary and description, for the lane-fit check. They don't change the score.
+  return { ...result, paths: extractPaths(`${inputs.summary}\n${plainText(extractAdf(inputs.descriptionAdf))}`) };
 }
 
 /** True when a stored result no longer matches the inputs or the rubric (AF-FR-02). */
@@ -21,3 +26,14 @@ export const isStale = (
   hash: string,
   rubricVersion: number,
 ): boolean => !stored || stored.inputHash !== hash || stored.rubricVersion !== rubricVersion;
+
+/**
+ * Whether a stored result must be computed again: forced, missing, stale, or saved before `isEmpty`
+ * or `paths` existed (recomputed once; the score stays the same).
+ */
+export const needsRescore = (
+  stored: (Pick<ScoreResult, 'inputHash' | 'rubricVersion' | 'paths'> & { isEmpty?: boolean }) | null | undefined,
+  hash: string,
+  rubricVersion: number,
+  force = false,
+): boolean => force || !stored || stored.isEmpty === undefined || stored.paths === undefined || isStale(stored, hash, rubricVersion);

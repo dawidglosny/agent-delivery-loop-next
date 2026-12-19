@@ -90,7 +90,7 @@ export async function buildView(issueId: string, accountId: string): Promise<Age
       ? 'You need edit permission on this work item to record a run.'
       : null;
   const decidedAt = decision?.decidedAt ?? null;
-  const view = runsView(stored.runs, decidedAt);
+  const view = runsView(stored.runs, decidedAt, lane);
   const latest = agentWork ? latestRun(stored.runs, decidedAt) : null;
   const states: Record<string, ReviewState> = {};
   if (reviews.ok) {

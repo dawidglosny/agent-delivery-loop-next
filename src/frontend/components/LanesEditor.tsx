@@ -18,6 +18,8 @@ import {
 import {
   IMPLEMENTER_NAME,
   isAutonomous,
+  KIND_NAME,
+  LANE_KINDS,
   LANE_IMPLEMENTERS,
   LANE_MODES,
   MAX_LANES,
@@ -37,6 +39,7 @@ const field = xcss({ width: '220px' });
 
 const IMPLEMENTERS = LANE_IMPLEMENTERS.map((v) => ({ label: IMPLEMENTER_NAME[v], value: v }));
 const MODES = LANE_MODES.map((v) => ({ label: MODE_NAME[v], value: v }));
+const KINDS = LANE_KINDS.map((v) => ({ label: KIND_NAME[v], value: v }));
 
 const NEW_LANE: Lane = {
   key: '',
@@ -46,6 +49,7 @@ const NEW_LANE: Lane = {
   mode: 'plan-first',
   gates: ['Human code review'],
   scope: [],
+  kind: 'any',
 };
 
 type Props = {
@@ -137,6 +141,22 @@ export const LanesEditor = ({ lanes, savedKeys, error, onChange }: Props) => {
                       {isAutonomous(lane)
                         ? 'Autonomous: the agent runs without step-by-step confirmation. A human still reviews and lands the work.'
                         : 'Supervised: a person confirms the agent’s steps while it works.'}
+                    </HelperMessage>
+                  </Stack>
+                </Box>
+                <Box xcss={field}>
+                  <Stack space="space.050">
+                    <Label labelFor={id('kind')}>Kind</Label>
+                    <Select
+                      inputId={id('kind')}
+                      options={KINDS}
+                      value={KINDS.find((o) => o.value === lane.kind) ?? null}
+                      onChange={(o: { value: Lane['kind'] }) => update(i, { kind: o.value })}
+                    />
+                    <HelperMessage>
+                      {lane.kind === 'any'
+                        ? 'No file check: any work item can use this lane.'
+                        : 'Task Poker warns when a work item names files outside this kind, and the run shows changed files outside it.'}
                     </HelperMessage>
                   </Stack>
                 </Box>

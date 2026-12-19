@@ -1,5 +1,5 @@
 // Scoring service: fetch inputs, recompute when stale, write the property (AF-FR-02).
-import { inputHash, isApplicable, isStale, scoreIssue } from './engine';
+import { inputHash, isApplicable, needsRescore, scoreIssue } from './engine';
 import { effectiveRubricVersion } from './engine/settings';
 import type { Settings, StoredResult } from './engine/types';
 import { RESULT_PROPERTY_KEY, scoringFields, storedResult, toIssueInputs, type JiraIssue, type JiraRemoteLink } from './inputs';
@@ -48,8 +48,8 @@ export async function scoreForIssue(
   const hash = inputHash(inputs);
   const rubricVersion = effectiveRubricVersion(settings);
 
-  // Results saved before `isEmpty` existed are recomputed once.
-  if (!opts.force && stored && stored.isEmpty !== undefined && !isStale(stored, hash, rubricVersion)) {
+  // Results saved before `isEmpty` or `paths` existed are recomputed once (same score, one write).
+  if (stored && !needsRescore(stored, hash, rubricVersion, opts.force)) {
     log({ fn: 'scoreForIssue', issueId, rubricVersion, score: stored.score, ms: Date.now() - started, code: 'FRESH' });
     return { status: 'scored', issueKey: issue.key, result: stored, propertyWriteFailed: false, changed: false, isEmpty: isEmptyWorkItem(inputs) };
   }

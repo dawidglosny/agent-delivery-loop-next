@@ -42,5 +42,11 @@
   ],
   "gaps": [],
   "inputHash": "sha256:1aba9ad97facdc5b5ef41c9bf67efeb5221ba0907074a139aab9605b4d9ba894",
-  "truncated": false
+  "truncated": false,
+  "paths": [
+    {
+      "path": "services/export/worker.ts",
+      "kind": "code"
+    }
+  ]
 }

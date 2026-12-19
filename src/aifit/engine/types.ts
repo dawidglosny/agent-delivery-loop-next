@@ -72,9 +72,10 @@ export type Settings = {
   aiDraftEnabled: boolean;
   /**
    * Version of the lanes shape. Settings saved before lanes existed have neither field;
-   * v1 lanes have no `scope` and read with an empty one.
+   * v1 lanes have no `scope` and read with an empty one; v1 and v2 lanes have no `kind` and read
+   * with one inferred from the default keys (tests, docs, ui), every other lane as `any`.
    */
-  lanesVersion: 2;
+  lanesVersion: 3;
   lanes: Lane[];
 };
 
@@ -94,7 +95,11 @@ export type Lane = {
   gates: string[];
   /** What the agent may change in this lane, one boundary per line (lanes v2; may be empty). */
   scope: string[];
+  /** Which files the lane's work may touch, for the lane-vs-task fit warning (lanes v3). `any` checks nothing. */
+  kind: LaneKind;
 };
+
+export type LaneKind = 'any' | 'tests' | 'docs' | 'ui';
 
 export type Band = 'agent' | 'hybrid' | 'human';
 
@@ -137,6 +142,11 @@ export type ScoreResult = {
   gaps: Gap[];
   inputHash: string;
   truncated: boolean;
+  /**
+   * Up to 5 file paths named in the summary or description, with their class (lane-vs-task fit).
+   * Optional: results saved before it have none and are recomputed once.
+   */
+  paths?: { path: string; kind: 'test' | 'docs' | 'ui' | 'code' }[];
 };
 
 /** `isEmpty`: no description and no acceptance criteria (the panel shows an empty state). */

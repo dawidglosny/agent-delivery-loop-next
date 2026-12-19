@@ -4,6 +4,7 @@ import type { StoredResult } from '../aifit/engine/types';
 import { decisionLabel, type DecisionProperty } from '../poker/domain/property';
 import { decisionLaneState, isRoutable, laneRiskWarning, toGuardReadiness, type LaneRef } from '../poker/domain/lanes';
 import { readRuns, statusLabel, type Run } from '../run/domain';
+import { laneFit, runFit } from '../poker/domain/fit';
 import { latestRun, readReviews, reviewState } from '../review/domain';
 import { readDispatch, viaText } from '../dispatch/domain';
 
@@ -115,6 +116,9 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
     const risk = laneRiskWarning(ls.lane, toGuardReadiness(i.readiness), d.reviewer);
     if (risk) tags.push({ label: 'Risky', appearance: 'moved', tooltip: risk });
   }
+  // Lane-vs-task fit: a tag only, never a column (unknown is not shown on the board).
+  const fit = laneFit(ls?.lane, i.readiness);
+  if (fit.status === 'mismatch') tags.push({ label: 'Lane fit?', appearance: 'moved', tooltip: fit.reason });
 
   const runs = readRuns(i.runs);
   const reviews = readReviews(i.reviews);
@@ -123,6 +127,8 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
   const latest: Run | null = runs.ok ? latestRun(runs.runs, d.decidedAt) : null;
   const review = latest && runs.ok && reviews.ok ? reviewState(latest, runs.runs, reviews.reviews, d.decidedAt) : null;
   if (latest) tags.push({ label: `Run: ${statusLabel(latest.status)}`, appearance: 'default', tooltip: 'As the agent reported it (not verified).' });
+  const outside = latest ? runFit(ls?.lane, latest.files, latest.source?.kind === 'delegate-relay') : null;
+  if (outside) tags.push({ label: 'Outside lane', appearance: 'moved', tooltip: outside.text });
   if (review && ['approved', 'changes-requested', 'awaiting'].includes(review.kind)) {
     tags.push({ label: review.label, appearance: review.appearance, tooltip: review.text });
   }

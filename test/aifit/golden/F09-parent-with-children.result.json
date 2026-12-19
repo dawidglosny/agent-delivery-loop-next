@@ -53,5 +53,11 @@
     }
   ],
   "inputHash": "sha256:4578733ca93aa8f707554b690f7851123fb129c2060c145b2fdcddee8735bd02",
-  "truncated": false
+  "truncated": false,
+  "paths": [
+    {
+      "path": "services/export/worker.ts",
+      "kind": "code"
+    }
+  ]
 }

@@ -12,7 +12,7 @@ The app runs entirely on Atlassian's Forge platform ("Runs on Atlassian"). It ha
 
 | Data | Where | Why |
 |---|---|---|
-| AI-Fit score, criteria results and gap list for each work item | Jira issue property `next.aifit.result` | To show readiness in the panel, the board and JQL |
+| AI-Fit score, criteria results and gap list for each work item, and up to 5 file paths named in its summary or description with their class (test, docs, UI or code); never the description text | Jira issue property `next.aifit.result` | To show readiness in the panel, the board and JQL, and to warn when a work item may not fit its lane |
 | Task Poker sessions: state, round, facilitator and participant **Atlassian account IDs** | Forge storage | To run a voting session |
 | Task Poker votes: voter **Atlassian account ID**, chosen option and parameters | Forge storage | To count and reveal votes |
 | Task Poker decision: option, parameters, consensus, note, **account ID of the person who finalised it**, timestamp | Jira issue property `next.taskpoker.decision` | To record the team's decision on the work item |

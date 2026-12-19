@@ -163,6 +163,16 @@ describe('lane-aware brief', () => {
   const tests = decision({ lane: 'tests', laneMode: 'autonomous-run', reviewer: 'human' });
   const clean = { ...readiness, bandCapped: false, criteria: [{ ...readiness.criteria[0], domains: [] }] } as unknown as StoredResult;
 
+  it('notes named files outside the lane, and nothing when they fit or are unknown', () => {
+    const outside = { ...clean, paths: [{ path: 'services/export/worker.ts', kind: 'code' }] } as StoredResult;
+    expect(text({ decision: tests, lanes, readiness: outside })).toContain(
+      "### Scope\n- Only test files and test fixtures change\n- Note: This work item names files outside the lane's scope (services/export/worker.ts). If they must change, stop and ask.",
+    );
+    const inside = { ...clean, paths: [{ path: 'test/w.test.ts', kind: 'test' }] } as StoredResult;
+    expect(text({ decision: tests, lanes, readiness: inside })).not.toContain('- Note:');
+    expect(text({ decision: tests, lanes, readiness: clean })).not.toContain('- Note:');
+  });
+
   it('embeds the lane: implementer, mode with how to work, model, gates as a checklist and scope', () => {
     const t = text({ decision: tests, lanes, readiness: clean });
     expect(t).toContain('## Lane: Tests');

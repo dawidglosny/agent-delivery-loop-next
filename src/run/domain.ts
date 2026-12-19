@@ -1,6 +1,7 @@
 // Structured run results (ROADMAP "Then": Structured run results). Pure: no Forge imports.
 // A run result is the agent's own report, recorded by a person. It is never review sign-off.
-import type { LaneMode } from '../aifit/engine/types';
+import type { LaneKind, LaneMode } from '../aifit/engine/types';
+import { runFit } from '../poker/domain/fit';
 import { REPORT_STATUSES } from '../brief/domain';
 
 export const RUNS_PROPERTY_KEY = 'next.adl.runs';
@@ -344,11 +345,13 @@ export type RunView = {
   recordedAt: string;
   /** Provenance only: "Pasted from a delegate-relay v1 result (codex)." */
   sourceText: string | null;
+  /** Files the run lists outside its lane's kind ("2 files outside the Tests lane: …"), or null. */
+  outsideText: string | null;
 };
 
 export const statusLabel = (s: string) => STATUS_LABEL[s as RunStatus] ?? 'Unknown status';
 
-export function toRunView(r: Run): RunView {
+export function toRunView(r: Run, lane?: { name: string; kind?: LaneKind } | null): RunView {
   return {
     id: r.id,
     status: r.status,
@@ -367,14 +370,15 @@ export function toRunView(r: Run): RunView {
     recordedBy: r.recordedBy,
     recordedAt: r.recordedAt,
     sourceText: sourceText(r.source),
+    outsideText: runFit(lane, r.files, r.source?.kind === 'delegate-relay')?.text ?? null,
   };
 }
 
 export type RunsView = { current: RunView[]; earlierCount: number; earlierText: string | null };
 
 /** Runs of the current decision, newest first; runs of earlier decisions are only counted. */
-export function runsView(runs: Run[], decidedAt: string | null): RunsView {
-  const current = runs.filter((r) => decidedAt !== null && r.decidedAt === decidedAt).reverse().map(toRunView);
+export function runsView(runs: Run[], decidedAt: string | null, lane?: { name: string; kind?: LaneKind } | null): RunsView {
+  const current = runs.filter((r) => decidedAt !== null && r.decidedAt === decidedAt).reverse().map((r) => toRunView(r, lane));
   const earlierCount = runs.length - current.length;
   return {
     current,
