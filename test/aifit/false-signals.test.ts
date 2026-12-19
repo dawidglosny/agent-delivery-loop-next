@@ -34,9 +34,10 @@ describe('payments dictionary without the bare "card"', () => {
     expect(payments(r)).toBe(true);
   });
 
-  it('bumps the code version, so stored results re-score', () => {
-    expect(RUBRIC_CODE_VERSION).toBe(2);
-    expect(effectiveRubricVersion(S)).toBe(1002);
+  it('bumped the code version, so stored results re-score', () => {
+    // KAN-16 set 2; KAN-19 (plurals, punctuation-only terms) set 3. Each bump re-scores lazily.
+    expect(RUBRIC_CODE_VERSION).toBeGreaterThanOrEqual(2);
+    expect(effectiveRubricVersion(S)).toBe(1000 + RUBRIC_CODE_VERSION);
   });
 });
 

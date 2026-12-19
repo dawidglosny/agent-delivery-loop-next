@@ -7,14 +7,35 @@ const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 const regexCache = new Map<string, RegExp>();
 
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
 /**
- * Word-boundary regex that works for Polish letters too (JS \b is ASCII-only).
- * A boundary is any position not next to a letter, digit or underscore.
+ * English plural (KAN-19): "payment" also matches "payments", "invoice" matches "invoices",
+ * "email address" matches "email addresses". Only for a term that ends in an ASCII letter,
+ * has no other letters outside a–z (so Polish terms such as "hasło" keep their exact form),
+ * and whose last word has at least 3 letters ("ac" must not match "aces").
+ * Irregular plurals and Polish inflection are not covered.
+ */
+export function takesPlural(normalizedTerm: string): boolean {
+  if (!/[a-z]$/.test(normalizedTerm) || /[^\x00-\x7f]/.test(normalizedTerm)) return false;
+  const last = normalizedTerm.split(' ').pop() ?? '';
+  return (last.match(/[a-z]/g)?.length ?? 0) >= 3;
+}
+
+/**
+ * Whole-word regex that works for Polish letters too (JS \b is ASCII-only).
+ * A boundary is any position not next to a letter, digit or underscore. It is checked
+ * only on a side where the term itself starts or ends with one (KAN-19): a term made of
+ * punctuation, such as "???", matches right after a word ("decided???").
  */
 function termRegex(term: string): RegExp {
   let re = regexCache.get(term);
   if (!re) {
-    re = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegex(normalize(term))}(?![\\p{L}\\p{N}_])`, 'gu');
+    const t = normalize(term);
+    const before = WORD_CHAR.test(t.charAt(0)) ? '(?<![\\p{L}\\p{N}_])' : '';
+    const plural = takesPlural(t) ? '(?:s|es)?' : '';
+    const after = WORD_CHAR.test(t.charAt(t.length - 1)) || plural ? '(?![\\p{L}\\p{N}_])' : '';
+    re = new RegExp(`${before}${escapeRegex(t)}${plural}${after}`, 'gu');
     regexCache.set(term, re);
   }
   re.lastIndex = 0;
