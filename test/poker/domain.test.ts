@@ -381,3 +381,47 @@ describe('human estimates (planning poker)', () => {
     expect(aggregate([v(null), agent('medium', 200_000, 5)], S).suggested.storyPoints).toBeNull();
   });
 });
+
+describe('human effort estimates with a human reviewer', () => {
+  const est = (vote: Vote, sp: number | null): Vote => ({ ...vote, storyPoints: sp });
+
+  it('keeps the estimate when a person reviews, drops it for an AI review', () => {
+    const base = { modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 5, storyPoints: 3 };
+    expect(validateParams({ option: 'agent', reviewer: 'human', ...base }, S)).toMatchObject({ ok: true, value: { storyPoints: 3 } });
+    expect(validateParams({ option: 'hybrid', reviewer: 'human', ...base }, S)).toMatchObject({ ok: true, value: { storyPoints: 3 } });
+    expect(validateParams({ option: 'agent', reviewer: 'agent', ...base }, S)).toMatchObject({ ok: true, value: { storyPoints: null } });
+    expect(validateParams({ option: 'agent', reviewer: 'human', ...base, storyPoints: undefined }, S)).toMatchObject({ ok: true, value: { storyPoints: null } });
+    expect(validateParams({ option: 'agent', reviewer: 'human', ...base, storyPoints: 4 }, S)).toMatchObject({ ok: false, error: { field: 'storyPoints' } });
+  });
+
+  it('suggests the median of the winning option only, never mixing build and review effort', () => {
+    const r = aggregate([est(agent('medium', 200_000, 5), 1), est(agent('medium', 200_000, 5), 2), est(agent('medium', 200_000, 5), 3), est(human(), 13)], S);
+    expect(r.suggested.storyPoints).toBe(2);
+    // Human wins: only the human estimates count.
+    expect(aggregate([est(human(), 5), est(human(), 8), est(agent('medium', 200_000, 5), 1)], S).suggested.storyPoints).toBe(8);
+    // An AI-reviewed vote carries no human effort, even if a value slipped in.
+    expect(aggregate([est(agent('medium', 200_000, 5, 'agent'), 3)], S).suggested.storyPoints).toBeNull();
+    // A tie leaves the estimate to the facilitator.
+    expect(aggregate([est(human(), 5), est(agent('medium', 200_000, 5), 1)], S).suggested.storyPoints).toBeNull();
+  });
+
+  it('writes the estimate to the property only with a human reviewer', () => {
+    const d = (option: 'agent' | 'hybrid', reviewer: Reviewer) =>
+      toProperty({ option, modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 5, reviewer, storyPoints: 3, note: '', consensusPct: 100, voteCount: 1, round: 1, decidedBy: 'u', decidedAt: '2026-12-19T00:00:00Z' });
+    expect(d('agent', 'human').storyPoints).toBe(3);
+    expect(d('hybrid', 'human').storyPoints).toBe(3);
+    expect(d('agent', 'agent').storyPoints).toBeNull();
+  });
+
+  it('shows the estimate next to the human review', () => {
+    expect(decisionLabel({ option: 'agent', modelTier: 'medium', reviewer: 'human', storyPoints: 2 })).toBe('Agent · M · Human review (2 SP)');
+    expect(decisionLabel({ option: 'agent', modelTier: 'medium', reviewer: 'human', storyPoints: 2 }, false)).toBe('Agent · M');
+    expect(decisionLabel({ option: 'agent', modelTier: 'medium', reviewer: 'agent', storyPoints: 2 })).toBe('Agent · M · AI review');
+  });
+
+  it('still reads an older agent decision property without story points', () => {
+    const old = { schemaVersion: 1, status: 'decided', option: 'agent', modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 5, reviewer: 'human' } as const;
+    expect(decisionLabel(old)).toBe('Agent · M · Human review');
+    expect(decisionLabel({ ...old, storyPoints: null })).toBe('Agent · M · Human review');
+  });
+});

@@ -15,11 +15,18 @@ export type Vote = {
   tokenBudget: number; // 0 for human
   iterationLimit: number; // 0 for human
   reviewer: Reviewer | null; // null for human
-  /** Planning poker estimate, only for human votes; null when the voter skipped it. */
+  /**
+   * Planning poker estimate of the human effort: building it for human votes, reviewing
+   * (agent) or finishing and reviewing (hybrid) when a person reviews. Null when skipped.
+   */
   storyPoints?: number | null;
   /** Lane key for agent and hybrid votes; absent in votes cast before lanes existed. */
   lane?: string | null;
 };
+
+/** A person does part of the work, so the vote carries a story point estimate. */
+export const hasHumanEffort = (v: { option: Option | null; reviewer: Reviewer | null }): boolean =>
+  v.option === 'human' || ((v.option === 'agent' || v.option === 'hybrid') && v.reviewer === 'human');
 
 export type ConsensusLabel = 'strong' | 'majority' | 'split';
 
@@ -35,7 +42,7 @@ export type Result = {
     tokenBudget: number;
     iterationLimit: number;
     reviewer: Reviewer | null;
-    /** Median of the human estimates, snapped up to the deck. */
+    /** Median of the human-effort estimates of the winning option, snapped up to the deck. */
     storyPoints: number | null;
     /** Most voted lane that passes the risk guard; null when none (the facilitator picks). */
     lane?: string | null;

@@ -7,7 +7,7 @@ Agent Delivery Loop today is the MVP of a bigger idea: **shared delegation gover
 The full loop works end to end inside Jira, with no external egress. Every action a person takes runs with their own Jira permissions, and one-click demo data (label `demo-adl`) lets anyone verify it on a clean site.
 
 1. **Score** — AI-Fit rates every work item 0–100 on how ready it is for an agent, explains each gap, caps high-risk domains (payments, auth, personal data, migrations) and fixes common gaps in one click. Empty items show an empty state instead of a misleading score.
-2. **Decide** — Task Poker: the team votes blind on human, agent or hybrid, with model tier, budget, iteration limit and reviewer. Human work gets a normal story-point estimate.
+2. **Decide** — Task Poker: the team votes blind on human, agent or hybrid, with model tier, budget, iteration limit and reviewer. Human work gets a normal story-point estimate; agent or hybrid work a person reviews gets an estimate of that human effort.
 3. **Hand off** — the agent brief turns the decision into a self-contained task (goal, acceptance criteria, constraints, reviewer) that can be copied or added to the work item. It also ships as a Rovo action and Rovo MCP tool.
 4. **Track** — delivery outcomes (delivered, reopened, reworked) are recorded per item and shown on the Delegation board as first-time-right rates by option and AI-Fit band. Decisions and outcomes are JQL-searchable (`nextTpDecision`, `nextTpReviewer`, `nextTpStoryPoints`, `nextAdlDelivered`, `nextAdlRework`…).
 

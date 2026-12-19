@@ -9,8 +9,8 @@ A Forge app for Jira Cloud that helps a software team decide **which work items 
 1. **Score: AI-Fit** (work item → context panel). Rates readiness for an agent from 0 to 100 on five criteria (acceptance criteria, scope and size, context and links, dependencies, risk). It explains every gap and fixes the two most common ones in one click: append acceptance criteria, or link a design. Sensitive domains (payments, auth, personal data, migrations…) cap the band. It re-scores in the background when the work item changes, and it notes the file paths the work item names (for lane fit, below).
 2. **Decide: Task Poker** (work item → context panel). The team votes blind on *human / agent / hybrid* and, for agent and hybrid work:
    - the **lane**;
-   - model tier, token budget and iteration limit;
-   - **who reviews**.
+   - model tier (S, M, L), token budget and iteration limit, each explained under the field;
+   - **who reviews**. When a person reviews, voters also estimate that human effort in story points (reviewing for agent, finishing and reviewing for hybrid). Human work gets its usual story-point estimate.
    Reveal shows the distribution, the AI-Fit suggestion and each lane's track record (*4 delivered, 0% rework*; lanes with fewer than 5 deliveries are not compared). None of it is ever the decision. Then the facilitator finalizes.
    When the work item has no AI-Fit score, Task Poker says why: it is empty, it has not been scored yet, or the app could not tell. A missing score still fails closed. When the AI-Fit panel scores the item, the score appears in Task Poker without a page reload.
    - **Lane guard (a block):** a work item that touches a sensitive domain, is risk-capped or is unscored cannot go to an autonomous lane without a human reviewer.

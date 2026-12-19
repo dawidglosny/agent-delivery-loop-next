@@ -1,7 +1,7 @@
 import type { LaneMode } from '../../aifit/engine/types';
 import { finalizeGuard } from './gate';
 import { laneGuard, type GuardReadiness, type LaneRef } from './lanes';
-import { fail, ok, type ModelTier, type Option, type Outcome, type PokerSettings, type Reviewer } from './types';
+import { fail, hasHumanEffort, ok, type ModelTier, type Option, type Outcome, type PokerSettings, type Reviewer } from './types';
 
 const OPTIONS: readonly Option[] = ['human', 'agent', 'hybrid'];
 const REVIEWERS: readonly Reviewer[] = ['human', 'agent'];
@@ -39,7 +39,8 @@ export type DelegationParams = {
 
 /**
  * TP-FR-10/11 and IA-FR-01: agent and hybrid need tier, budget, iterations and
- * reviewer from the allowed sets; for human they are dropped.
+ * reviewer from the allowed sets; for human they are dropped. The story point estimate
+ * is kept for human votes and for agent or hybrid votes a person reviews.
  * Lanes: agent and hybrid need an existing lane when the admin defined any, and the
  * risk guard must pass (an autonomous lane on a risk-capped item needs a human reviewer).
  */
@@ -48,18 +49,19 @@ export function validateParams(input: VoteInput, s: PokerSettings, ctx: LaneCont
   if (typeof option !== 'string' || !OPTIONS.includes(option as Option)) {
     return fail('VALIDATION', 'Choose Human, Agent or Hybrid.', 'option');
   }
+  const sp = input.storyPoints;
+  if (sp !== undefined && sp !== null && (typeof sp !== 'number' || !s.storyPointDeck.includes(sp))) {
+    return fail('VALIDATION', 'Pick an estimate from the deck.', 'storyPoints');
+  }
+  const storyPoints = (sp as number | null | undefined) ?? null;
   if (option === 'human') {
-    const sp = input.storyPoints;
-    if (sp !== undefined && sp !== null && (typeof sp !== 'number' || !s.storyPointDeck.includes(sp))) {
-      return fail('VALIDATION', 'Pick an estimate from the deck.', 'storyPoints');
-    }
     return ok({
       option: 'human',
       modelTier: null,
       tokenBudget: 0,
       iterationLimit: 0,
       reviewer: null,
-      storyPoints: (sp as number | null | undefined) ?? null,
+      storyPoints,
       lane: null,
       laneMode: null,
     });
@@ -92,7 +94,8 @@ export function validateParams(input: VoteInput, s: PokerSettings, ctx: LaneCont
     tokenBudget: input.tokenBudget,
     iterationLimit: input.iterationLimit,
     reviewer: input.reviewer as Reviewer,
-    storyPoints: null,
+    // Only a person reviewing makes human effort to estimate; an AI review drops it.
+    storyPoints: input.reviewer === 'human' ? storyPoints : null,
     lane: lane?.key ?? null,
     laneMode: lane?.mode ?? null,
   });
