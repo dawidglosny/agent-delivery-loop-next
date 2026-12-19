@@ -12,8 +12,10 @@ import type { CriterionId, DictionaryKey, Settings } from './types';
  * decision item are joined with a space; code blocks past the length limit add no line.
  * 6 (KAN-24): the ui dictionary no longer has the bare word "form" (it also means shape or
  * version); phrases that only mean an input page replace it.
+ * 7 (KAN-25): a URL written as inline code is an example, not a link; a link mark on
+ * that text still counts.
  */
-export const RUBRIC_CODE_VERSION = 6;
+export const RUBRIC_CODE_VERSION = 7;
 
 export const effectiveRubricVersion = (settings: Settings): number =>
   settings.rubricVersion * 1000 + RUBRIC_CODE_VERSION;
