@@ -15,7 +15,7 @@ import { lastRun, readRuns, RUNS_PROPERTY_KEY, type Appearance } from '../run/do
 import { currentReview, REVIEWS_PROPERTY_KEY } from '../review/domain';
 import { DISPATCH_PROPERTY_KEY } from '../dispatch/domain';
 import { OUTCOME_PROPERTY_KEY } from '../outcome/domain';
-import { buildBoard, type Board, type BoardInput } from '../board/domain';
+import { buildBoard, handedOffIds, type Board, type BoardInput } from '../board/domain';
 
 export type ProjectRow = {
   id: string;
@@ -62,7 +62,8 @@ const DONE_LIMIT = 50;
 /** Jira returns at most 5 entity properties per search, so the dispatch marker comes from its own search. */
 const PROPS = [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY, RUNS_PROPERTY_KEY, REVIEWS_PROPERTY_KEY, OUTCOME_PROPERTY_KEY];
 
-export function toRow(i: SearchIssue, lanes: LaneRef[] = []): ProjectRow {
+/** `handedOff`: the Agent work tab has the item past "To hand off" (see handedOffIds). */
+export function toRow(i: SearchIssue, lanes: LaneRef[] = [], handedOff = false): ProjectRow {
   const r = (i.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null;
   const d = (i.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null;
   const summary = i.fields?.summary ?? '';
@@ -84,7 +85,7 @@ export function toRow(i: SearchIssue, lanes: LaneRef[] = []): ProjectRow {
     laneState: ls ? { status: ls.status, name: ls.lane?.name ?? null, reason: ls.reason } : null,
     riskWarning: ls?.status === 'ok' ? laneRiskWarning(ls.lane, toGuardReadiness(r), d?.reviewer) : null,
     lastRun: lastRunOf(i.properties?.[RUNS_PROPERTY_KEY], i.properties?.[REVIEWS_PROPERTY_KEY], d),
-    group: groupOf({ key: i.key, summary, readiness: r, decision: d, laneState: ls }),
+    group: groupOf({ key: i.key, summary, readiness: r, decision: d, laneState: ls, handedOff }),
   };
 }
 
@@ -160,10 +161,13 @@ async function list(projectKey: string): Promise<ProjectView> {
   const markers = new Map<string, unknown>(
     dispatched ? dispatched.map((i) => [String(i.id), i.properties?.[DISPATCH_PROPERTY_KEY]]) : issues.map((i) => [String(i.id), 'unavailable']),
   );
-  const board = buildBoard([...issues.map((i) => boardInput(i, false, markers)), ...(done ?? []).map((i) => boardInput(i, true))], lanes, Date.now());
+  const now = Date.now();
+  const openInputs = issues.map((i) => boardInput(i, false, markers));
+  const board = buildBoard([...openInputs, ...(done ?? []).map((i) => boardInput(i, true))], lanes, now);
+  const handedOff = handedOffIds(openInputs, lanes, now);
   return {
     projectKey,
-    rows: issues.map((i) => toRow(i, lanes)),
+    rows: issues.map((i) => toRow(i, lanes, handedOff.has(String(i.id)))),
     truncated: issues.length >= LIMIT,
     outcomes,
     board: { ...board, landedTruncated: (done?.length ?? 0) >= DONE_LIMIT, landedUnavailable: done === null, dispatchUnavailable: dispatched === null },

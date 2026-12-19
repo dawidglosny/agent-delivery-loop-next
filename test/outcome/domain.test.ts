@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deliveryStats, firstTimeRightPct, nextOutcome, type Outcome } from '../../src/outcome/domain';
+import { deliveryStats, firstTimeRightPct, nextOutcome, outcomeLine, type Outcome } from '../../src/outcome/domain';
 import type { DecisionProperty } from '../../src/poker/domain/property';
 import type { StoredResult } from '../../src/aifit/engine/types';
 import { planJobs } from '../../src/aifit/events';
@@ -89,6 +89,9 @@ describe('deliveryStats', () => {
   it('computes first-time-right share', () => {
     expect(firstTimeRightPct({ delivered: 4, reworked: 1 })).toBe(75);
     expect(firstTimeRightPct({ delivered: 0, reworked: 0 })).toBe(0);
+    // One wording on every outcome line of the board (board review).
+    expect(outcomeLine({ delivered: 8, reworked: 1 })).toBe('8 delivered · 1 reworked (13%)');
+    expect(outcomeLine({ delivered: 0, reworked: 0 })).toBe('0 delivered · 0 reworked (0%)');
   });
 });
 
