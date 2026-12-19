@@ -1,6 +1,7 @@
 import type { PathHint } from '../../aifit/engine/paths';
 import type { RiskDomain } from '../../aifit/engine/types';
 import { laneStatus, toGuardReadiness, type LaneRef, type LaneState } from './lanes';
+import { missingScoreNote, type MissingScore } from './missing-score';
 import type { Decision, HistoryItem, Result, Role, Session, SessionState, Vote } from './types';
 
 export type ReadinessSummary = {
@@ -20,6 +21,8 @@ export type SessionView = {
   issueKey: string;
   me: { accountId: string; role: Role; myVote: Vote | null };
   readiness: ReadinessSummary;
+  /** Why there is no score, as the panel's text. Null when there is a score; absent on a background poll with no score (the client keeps the last one). Display only. */
+  readinessNote?: string | null;
   /** The admin's lanes, for the lane picker. Empty when none are configured. */
   lanes: LaneRef[];
   session: null | {
@@ -52,13 +55,17 @@ export function toSessionView(p: {
   role: Role;
   issueKey: string;
   readiness: ReadinessSummary;
+  /** Why the score is missing; unknown when omitted. Ignored when there is a score. */
+  missing?: MissingScore;
+  /** A background poll: leave the note out when there is no score, so no work item read is needed. */
+  skipNote?: boolean;
   lanes?: LaneRef[];
   now: string;
 }): SessionView {
   const { session: s, votes, accountId } = p;
   const myVote = s ? (votes.find((v) => v.voterId === accountId) ?? null) : null;
   const lanes = p.lanes ?? [];
-  const base = { serverTime: p.now, issueKey: p.issueKey, me: { accountId, role: p.role, myVote }, readiness: p.readiness, lanes };
+  const base = { serverTime: p.now, issueKey: p.issueKey, me: { accountId, role: p.role, myVote }, readiness: p.readiness, ...(p.readiness ? { readinessNote: null } : p.skipNote ? {} : { readinessNote: missingScoreNote(p.missing ?? 'unknown') }), lanes };
   if (!s) return { ...base, session: null };
 
   const voters = new Set(votes.map((v) => v.voterId));

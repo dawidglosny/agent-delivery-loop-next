@@ -23,12 +23,15 @@ import type { LaneContext } from './domain/validation';
 import type { Readiness } from '../shared/readiness';
 import { DEFAULT_POKER_SETTINGS as SETTINGS, type ErrorCode, type Role, type Session, type Vote } from './domain/types';
 import { validateNote, validateParams, validateParticipants } from './domain/validation';
+import { classifyMissingScore, type MissingScore } from './domain/missing-score';
 import { toSessionView, type ReadinessSummary, type SessionView } from './domain/view';
 import * as store from './store';
 import { gateReadiness, getReadiness } from '../shared/readiness';
 import { laneEvidence, type Evidence } from '../outcome/lanes';
 import { projectOutcomeEntries } from '../outcome/service';
 import { cachedFor, outcomesCacheKey } from '../outcome/cache';
+import { fieldText } from '../aifit/inputs';
+import type { AdfNode } from '../aifit/engine/types';
 import { jira, JiraError } from '../infra/jira';
 import { loadSettings } from '../infra/store';
 
@@ -71,6 +74,9 @@ type Loaded = {
   lanes: LaneRef[];
   /** Stored AI-Fit result read in this call; null when missing, unreadable or empty. */
   stored: Readiness;
+  /** A stored result exists and says the work item has no description and no acceptance criteria. */
+  storedEmpty: boolean;
+  acFieldId?: string;
   storyPointsFieldId?: string;
 };
 
@@ -108,7 +114,9 @@ async function load(ctx: Ctx, payload: { issueId?: unknown }): Promise<Loaded | 
     votes,
     now,
     lanes,
-    stored,
+    stored: stored && !stored.isEmpty ? stored : null,
+    storedEmpty: !!stored?.isEmpty,
+    acFieldId: settings.acFieldId,
     storyPointsFieldId: settings.storyPointsFieldId,
   };
 }
@@ -117,8 +125,22 @@ const isError = (x: Loaded | PokerEnvelope<never>): x is PokerEnvelope<never> =>
 
 async function storedReadiness(issueId: string): Promise<Readiness> {
   const r = await getReadiness(issueId, 'stored', 'user').catch(() => null);
-  // An empty work item has no meaningful score (the AI-Fit panel shows an empty state).
-  return r && !r.isEmpty ? r : null;
+  // The raw stored result; an empty one is not a usable score, the caller sets it aside.
+  return r;
+}
+
+/** Why there is no score. Reads the work item only when nothing is stored; any failure is "unknown". */
+async function missingScore(l: Loaded): Promise<MissingScore> {
+  // A stored empty result wins over current content until AI-Fit rescores it; the edit trigger does that.
+  if (l.storedEmpty) return 'empty';
+  const fields = ['description', ...(l.acFieldId ? [l.acFieldId] : [])];
+  const issue = await jira.getIssue<{ fields: Record<string, unknown> }>('user', l.issueId, fields, []).catch(() => null);
+  if (!issue) return 'unknown';
+  const f = issue.fields ?? {};
+  return classifyMissingScore({
+    descriptionAdf: (f.description as AdfNode | null | undefined) ?? null,
+    acFieldValue: l.acFieldId ? fieldText(f[l.acFieldId]) : null,
+  });
 }
 
 function readiness(r: Readiness): ReadinessSummary {
@@ -127,7 +149,7 @@ function readiness(r: Readiness): ReadinessSummary {
   return { score: r.score, band: r.band, bandCapped: r.bandCapped, gapCount: r.gapCount, capDomains, paths: r.paths, isEmpty: r.isEmpty };
 }
 
-async function view(l: Loaded, session: Session | null, votes?: Vote[]): Promise<PokerEnvelope<SessionView>> {
+async function view(l: Loaded, session: Session | null, votes?: Vote[], background = false): Promise<PokerEnvelope<SessionView>> {
   const v = votes ?? (session ? currentVotes(session, await store.listVotes(session.id, session.round)) : []);
   const role = resolveRole({
     accountId: l.accountId,
@@ -144,6 +166,7 @@ async function view(l: Loaded, session: Session | null, votes?: Vote[]): Promise
       role,
       issueKey: l.issueKey,
       readiness: readiness(l.stored),
+      ...(l.stored ? {} : background ? { skipNote: true } : { missing: await missingScore(l) }),
       lanes: l.lanes,
       now: l.now,
     }),
@@ -188,7 +211,8 @@ const projectOf = (l: Pick<Loaded, 'projectId' | 'issueKey'>) =>
   /^\d+$/.test(l.projectId) ? l.projectId : (/^([A-Z][A-Z0-9_]{0,9})-\d+$/.exec(l.issueKey)?.[1] ?? null);
 
 export function registerPokerResolvers(resolver: Resolver) {
-  define(resolver, 'getSession', async (l) => view(l, l.session, l.votes));
+  // The 5 s background poll sends `background`: the "why no score" note is not re-read then (it does not change).
+  define(resolver, 'getSession', async (l, p) => view(l, l.session, l.votes, p.background === true));
 
   /**
    * Lane track record from delivery outcomes: a hint for voters, never part of the

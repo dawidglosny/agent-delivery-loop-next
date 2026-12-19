@@ -347,7 +347,7 @@ const Participants = ({ s }: { s: NonNullable<SessionView['session']> }) => (
   </Inline>
 );
 
-const ReadinessLine = ({ r }: { r: SessionView['readiness'] }) =>
+const ReadinessLine = ({ r, note }: { r: SessionView['readiness']; note: SessionView['readinessNote'] }) =>
   r ? (
     <Inline space="space.100" alignBlock="center" shouldWrap>
       <Lozenge appearance={r.band === 'agent' ? 'success' : r.band === 'hybrid' ? 'moved' : 'removed'}>{`AI-Fit ${r.score}/100`}</Lozenge>
@@ -356,7 +356,7 @@ const ReadinessLine = ({ r }: { r: SessionView['readiness'] }) =>
     </Inline>
   ) : (
     <Text size="small" color="color.text.subtle">
-      No AI-Fit score yet. Add a description and acceptance criteria first.
+      {note ?? 'No AI-Fit score yet.'}
     </Text>
   );
 
@@ -393,11 +393,18 @@ export const PokerSession = () => {
   const offset = useRef(0);
 
   const last = useRef('');
+  const lastNote = useRef<string | null | undefined>(undefined);
   /** Background refresh: no busy state, and no re-render when nothing changed. */
   const poll = useCallback(async () => {
     try {
-      const r = (await invoke('poker.getSession')) as PokerEnvelope<SessionView>;
+      const r = (await invoke('poker.getSession', { background: true })) as PokerEnvelope<SessionView>;
       if (!r.ok) return;
+      // The server leaves the unchanging "why no score" note out of a poll: keep the last one.
+      if (r.data.readinessNote === undefined && !r.data.readiness) {
+        const prev = lastNote.current;
+        if (prev !== undefined) r.data = { ...r.data, readinessNote: prev };
+      }
+      lastNote.current = r.data.readinessNote;
       const key = JSON.stringify({ ...r.data, serverTime: '' });
       if (key === last.current) return;
       last.current = key;
@@ -415,13 +422,17 @@ export const PokerSession = () => {
       if (r.ok) {
         offset.current = Date.parse(r.data.serverTime) - Date.now();
         last.current = JSON.stringify({ ...r.data, serverTime: '' });
+        lastNote.current = r.data.readinessNote;
         setRes(r);
         setNotice(null);
       } else if (['INVALID_STATE', 'ROUND_MISMATCH', 'TIMER_EXPIRED', 'NO_VOTES', 'VALIDATION', 'PROPERTY_WRITE_FAILED', 'RATE_LIMITED'].includes(r.error.code)) {
         setNotice(r.error.message);
         if (r.error.code !== 'VALIDATION' && r.error.code !== 'PROPERTY_WRITE_FAILED') {
           const again = (await invoke('poker.getSession')) as PokerEnvelope<SessionView>;
-          if (again.ok) setRes(again);
+          if (again.ok) {
+            lastNote.current = again.data.readinessNote;
+            setRes(again);
+          }
         }
       } else setRes(r);
     } catch {
@@ -520,7 +531,7 @@ export const PokerSession = () => {
       <Stack space="space.150">
         <Heading size="small">Decide how this work gets delivered</Heading>
         <Text>Your team votes: a human, an AI agent, or both. The decision is saved on the work item.</Text>
-        <ReadinessLine r={view!.readiness} />
+        <ReadinessLine r={view!.readiness} note={view!.readinessNote} />
         {Notice}
         {canAct ? (
           <Inline>
@@ -574,7 +585,7 @@ export const PokerSession = () => {
   const header = (
     <Stack space="space.100">
       <Heading size="small">Delegate this work to a human, an agent or both?</Heading>
-      <ReadinessLine r={view!.readiness} />
+      <ReadinessLine r={view!.readiness} note={view!.readinessNote} />
     </Stack>
   );
 
