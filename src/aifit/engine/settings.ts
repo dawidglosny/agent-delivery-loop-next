@@ -8,8 +8,10 @@ import type { CriterionId, DictionaryKey, Settings } from './types';
  * 3 (KAN-19): terms also match their English plural (-s, -es), and a term made of
  * punctuation ("???") matches right after a word.
  * 4 (KAN-20): an open-question label or heading that only says there are none does not count.
+ * 5 (KAN-23): URLs in text drop trailing sentence punctuation; paragraphs of a task or
+ * decision item are joined with a space; code blocks past the length limit add no line.
  */
-export const RUBRIC_CODE_VERSION = 4;
+export const RUBRIC_CODE_VERSION = 5;
 
 export const effectiveRubricVersion = (settings: Settings): number =>
   settings.rubricVersion * 1000 + RUBRIC_CODE_VERSION;
