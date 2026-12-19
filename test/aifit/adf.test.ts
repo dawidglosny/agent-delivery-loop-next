@@ -146,6 +146,29 @@ describe('extractAdf: links', () => {
     expect(x.links).toEqual(['https://a.io/doc?x=1', 'https://a.io/v1.2/x', 'https://a.io/dir/', 'https://a.io/page']);
   });
 
+  it('does not collect a URL written only in inline code (KAN-25)', () => {
+    const x = extractAdf(F.doc(F.p('Example: ', F.t('https://a.io/doc', 'code'), ' and ', F.t('see https://b.io/x.', 'code'))));
+    expect(x.links).toEqual([]);
+    expect(x.lines[0]?.text).toBe('Example: https://a.io/doc and see https://b.io/x.');
+  });
+
+  it('keeps the href of inline code with a link mark, once', () => {
+    const x = extractAdf(
+      F.doc(F.p(node({ type: 'text', text: 'https://a.io/doc', marks: [mark('code'), mark('link', { href: 'https://a.io/doc' })] }))),
+    );
+    expect(x.links).toEqual(['https://a.io/doc']);
+  });
+
+  it('collects only the plain URL next to one in inline code, still trimming its full stop', () => {
+    const x = extractAdf(F.doc(F.p('Use ', F.t('https://a.io/example', 'code'), ' or read https://b.io/spec.')));
+    expect(x.links).toEqual(['https://b.io/spec']);
+  });
+
+  it('collects no URL from a code block', () => {
+    const x = extractAdf(F.doc(F.code('curl https://a.io/api'), node({ type: 'bulletList', content: [listItem(F.code('https://b.io'))] })));
+    expect(x.links).toEqual([]);
+  });
+
   it('keeps link marks and cards as written, even with a trailing full stop', () => {
     const x = extractAdf(
       F.doc(F.p(F.link('spec', 'https://a.io/spec.'), F.card('https://b.io/card.')), node({ type: 'blockCard', attrs: { url: 'https://c.io/x.' } })),
