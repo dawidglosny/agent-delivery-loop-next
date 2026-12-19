@@ -29,7 +29,7 @@ export function stripFence(text: string): string {
 /** Maps the relay's status. Unknown → null: the person picks, it is never read as completed. */
 export function relayStatus(status: unknown, tool: string): { status: RunStatus | null; note: string | null } {
   const s = typeof status === 'string' ? status : '';
-  if (s === 'completed' || s === 'failed' || s === 'timeout') return { status: s, note: null };
+  if (s === 'completed' || s === 'failed' || s === 'timeout' || s === 'stalled') return { status: s, note: null };
   if (s === 'aborted') return { status: 'failed', note: 'The relay reports the run was aborted by a signal: recorded as Failed.' };
   if (/^[a-z0-9-]+_unavailable$/.test(s)) {
     return { status: 'failed', note: `The implementer CLI (${tool}) was not available: recorded as Failed.` };
@@ -89,9 +89,11 @@ export function porcelainPath(line: string): string {
  * error text, which can name the machine's files; local paths are never stored in Jira.
  */
 export function redactPaths(text: string): string {
+  // Trailing sentence punctuation stays outside the path, so "in /home/x/a.ts." keeps its full stop.
+  const keepTail = (lead: string, path: string) => `${lead}<path>${/[.:!?]+$/.exec(path)?.[0] ?? ''}`;
   return text
-    .replace(/(^|[\s'"(=:])(?:~|\/(?:Users|home|tmp|private|var|opt|usr|root|Volumes|mnt))(?:\/[^\s'"),;]*)+/g, '$1<path>')
-    .replace(/(^|[\s'"(=:])[A-Za-z]:\\[^\s'"),;]*/g, '$1<path>');
+    .replace(/(^|[\s'"(=:])((?:~|\/(?:Users|home|tmp|private|var|opt|usr|root|Volumes|mnt))(?:\/[^\s'"),;]*)+)/g, (_, lead: string, p: string) => keepTail(lead, p))
+    .replace(/(^|[\s'"(=:])([A-Za-z]:\\[^\s'"),;]*)/g, (_, lead: string, p: string) => keepTail(lead, p));
 }
 
 /** Fills a draft from a parsed result.json. The caller has checked the schema. */
@@ -144,6 +146,16 @@ function fromRelay(o: Record<string, unknown>, laneGates: string[]): Extract<Pas
   if ('readOnlyViolation' in o) {
     if (o.readOnlyViolation === true) notes.push('The relay detected a change during a read-only run: check the working tree.');
     else if (o.readOnlyViolation !== false) notes.push("The relay's read-only check had incomplete coverage: check the working tree.");
+  }
+
+  // Every text field taken from the relay loses absolute local paths (they name the machine and its user).
+  const clean = (t: string) => redactPaths(t);
+  const before = JSON.stringify([draft.summary, draft.openQuestions, draft.gates.map((g) => g.evidence)]);
+  draft.summary = clean(draft.summary);
+  draft.openQuestions = clean(draft.openQuestions);
+  draft.gates = draft.gates.map((g) => ({ ...g, evidence: clean(g.evidence) }));
+  if (JSON.stringify([draft.summary, draft.openQuestions, draft.gates.map((g) => g.evidence)]) !== before) {
+    notes.push('Local file paths were replaced with <path>: they stay out of Jira.');
   }
 
   return { ok: true, draft, droppedGates: report.droppedGates, found: true, notes, source: { kind: 'delegate-relay', version: 1, tool } };

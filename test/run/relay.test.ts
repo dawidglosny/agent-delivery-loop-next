@@ -81,6 +81,8 @@ describe('relay result.json', () => {
 
   it('maps every relay status, never an unknown one to completed', () => {
     expect(relayStatus('timeout', 'claude')).toEqual({ status: 'timeout', note: null });
+    // agy and cursor (--stall-timeout) report stalled.
+    expect(relayStatus('stalled', 'agy')).toEqual({ status: 'stalled', note: null });
     expect(relayStatus('aborted', 'claude').status).toBe('failed');
     expect(relayStatus('codex_unavailable', 'codex')).toEqual({ status: 'failed', note: 'The implementer CLI (codex) was not available: recorded as Failed.' });
     expect(relayStatus('finished', 'claude')).toEqual({ status: null, note: 'Unknown relay status "finished": pick a status.' });
@@ -115,6 +117,29 @@ describe('relay result.json', () => {
     expect(redactPaths('a/b relative and https://x.io/Users/p stay')).toBe('a/b relative and https://x.io/Users/p stay');
     // A final message is used as-is (no note); the relay error only fills an empty summary.
     expect(ok(paste({ status: 'failed', finalMessage: 'Gave up', error: '/Users/x' })).notes.some((n) => n.includes("relay's error"))).toBe(false);
+  });
+
+  it('redacts local paths in every text field taken from the final message', () => {
+    const fallback = ok(paste({ tool: 'agy', status: 'stalled', finalMessage: 'Stopped writing migration tests in /Users/someone/work/repo/test/payments.test.ts after 3 tries.' }));
+    expect(fallback.draft.status).toBe('stalled');
+    expect(fallback.notes[0]).toBe('Filled from a delegate-relay v1 result (agy). Status from the relay: Stalled.');
+    expect(fallback.draft.summary).toBe('Stopped writing migration tests in <path> after 3 tries.');
+    expect(fallback.notes).toContain('Local file paths were replaced with <path>: they stay out of Jira.');
+
+    const template = [
+      'Status: completed',
+      'Summary: Fixed the retry in /home/ci/build/repo/src/export.ts.',
+      'Gates:',
+      '- tests: passed (ran in /Users/me/repo)',
+      'Open questions: Should /private/var/folders/x/cache be cleared?',
+    ].join('\n');
+    const t = ok(paste({ status: 'completed', finalMessage: template, touchedFiles: [] }));
+    expect(t.draft.summary).toBe('Fixed the retry in <path>.');
+    expect(t.draft.gates[0]!.evidence).toBe('ran in <path>');
+    expect(t.draft.openQuestions).toBe('Should <path> be cleared?');
+    expect(JSON.stringify(t.draft)).not.toMatch(/\/Users|\/home|\/private/);
+    // Nothing redacted → no note.
+    expect(ok(paste({ status: 'completed', finalMessage: TEMPLATE, touchedFiles: [] })).notes.some((n) => n.includes('<path>'))).toBe(false);
   });
 
   it("keeps the agent's own file list when git couldn't report", () => {

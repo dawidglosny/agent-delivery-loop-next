@@ -29,7 +29,7 @@ export type Run = {
   recordedBy: string;
   recordedAt: string;
   /**
-   * Optional (added in slice 9): which tool's result file the form was filled from. Client-supplied
+   * Optional (added with the delegate-relay paste): which tool's result file the form was filled from. Client-supplied
    * provenance, not verification. Old runs have none and read as before.
    */
   source?: RunSource;
