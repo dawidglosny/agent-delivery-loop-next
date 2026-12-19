@@ -11,7 +11,7 @@ import { readDispatch, viaText } from '../dispatch/domain';
 export type Column = 'ready' | 'dispatched' | 'review' | 'landed' | 'rework' | 'attention';
 export const COLUMNS: Column[] = ['ready', 'dispatched', 'review', 'landed', 'rework', 'attention'];
 export const COLUMN_LABEL: Record<Column, string> = {
-  ready: 'Ready for agent',
+  ready: 'To hand off',
   dispatched: 'Dispatched',
   review: 'In review',
   landed: 'Landed',
@@ -21,11 +21,14 @@ export const COLUMN_LABEL: Record<Column, string> = {
 
 export const LANDED_DAYS = 14;
 export const CELL_CAP = 8;
+/** Card summaries are cut to this many characters. */
+export const SUMMARY_MAX = 90;
 export const NO_LANE = '__none';
 export const REMOVED_LANE = '__removed';
 
 export type Appearance = 'success' | 'removed' | 'moved' | 'inprogress' | 'default';
-export type Tag = { label: string; appearance: Appearance; tooltip: string | null };
+/** `explain`: the card also shows the tooltip as text, so the reason is readable without a mouse. */
+export type Tag = { label: string; appearance: Appearance; tooltip: string | null; explain?: boolean };
 
 export type BoardInput = {
   id: string;
@@ -111,14 +114,14 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
   const laneName = ls?.lane?.name ?? null;
   const lane = d.lane ? (lanes.some((l) => l.key === d.lane) ? d.lane : REMOVED_LANE) : NO_LANE;
   const tags: Tag[] = [];
-  if (ls && !isRoutable(ls.status)) tags.push({ label: 'Lane blocked', appearance: 'removed', tooltip: ls.reason });
+  if (ls && !isRoutable(ls.status)) tags.push({ label: 'Lane blocked', appearance: 'removed', tooltip: ls.reason, explain: true });
   else if (ls?.status === 'ok') {
     const risk = laneRiskWarning(ls.lane, toGuardReadiness(i.readiness), d.reviewer);
-    if (risk) tags.push({ label: 'Risky', appearance: 'moved', tooltip: risk });
+    if (risk) tags.push({ label: 'Risky', appearance: 'moved', tooltip: risk, explain: true });
   }
   // Lane-vs-task fit: a tag only, never a column (unknown is not shown on the board).
   const fit = laneFit(ls?.lane, i.readiness);
-  if (fit.status === 'mismatch') tags.push({ label: 'Lane fit?', appearance: 'moved', tooltip: fit.reason });
+  if (fit.status === 'mismatch') tags.push({ label: 'Lane fit?', appearance: 'moved', tooltip: fit.reason, explain: true });
 
   const runs = readRuns(i.runs);
   const reviews = readReviews(i.reviews);
@@ -128,18 +131,16 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
   const review = latest && runs.ok && reviews.ok ? reviewState(latest, runs.runs, reviews.reviews, d.decidedAt) : null;
   if (latest) tags.push({ label: `Run: ${statusLabel(latest.status)}`, appearance: 'default', tooltip: 'As the agent reported it (not verified).' });
   const outside = latest ? runFit(ls?.lane, latest.files, latest.source?.kind === 'delegate-relay') : null;
-  if (outside) tags.push({ label: 'Outside lane', appearance: 'moved', tooltip: outside.text });
-  // Done work is no longer waiting: say plainly that it landed without a sign-off.
-  if (review?.kind === 'awaiting' && i.done) {
-    tags.push({ label: 'Not reviewed', appearance: 'default', tooltip: 'Done without a review sign-off on the latest run.' });
-  } else if (review && ['approved', 'changes-requested', 'awaiting'].includes(review.kind)) {
+  if (outside) tags.push({ label: 'Outside lane', appearance: 'moved', tooltip: outside.text, explain: true });
+  // Done work is no longer waiting: the Landed reason already says "without review", so no tag repeats it.
+  if (review && !(review.kind === 'awaiting' && i.done) && ['approved', 'changes-requested', 'awaiting'].includes(review.kind)) {
     tags.push({ label: review.label, appearance: review.appearance, tooltip: review.text });
   }
 
   const card = (column: Column, reason: string): Card => ({
     id: i.id,
     key: i.key,
-    summary: i.summary.length > 60 ? `${i.summary.slice(0, 59)}…` : i.summary,
+    summary: i.summary.length > SUMMARY_MAX ? `${i.summary.slice(0, SUMMARY_MAX - 1)}…` : i.summary,
     label: decisionLabel(d, false, laneName ?? undefined),
     column,
     reason,
@@ -181,11 +182,32 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
   if (dp && dp.decidedAt === d.decidedAt) return card('dispatched', `Handed off on ${day(dp.at)} (${viaText(dp.via)}): waiting for the agent's report.`);
   // 9
   if (i.inProgress) {
-    tags.push({ label: 'In progress in Jira', appearance: 'inprogress', tooltip: 'No hand-off recorded. Mark it as dispatched if an agent has it.' });
+    tags.push({
+      label: 'In progress in Jira',
+      appearance: 'inprogress',
+      tooltip: 'No hand-off recorded. Mark it as dispatched if an agent has it.',
+      explain: true,
+    });
   }
   const where = laneName ? `for the ${laneName} lane` : 'with no lane (works supervised)';
   return card('ready', `Decided on ${day(d.decidedAt)} ${where}. Hand off with the brief; the AI-Fit score is checked again at hand-off.`);
 }
+
+/** Open items the board has past "To hand off" for the current decision: the Work items tab shows them as In delivery. */
+export function handedOffIds(open: BoardInput[], lanes: LaneRef[], now: number): Set<string> {
+  const ids = new Set<string>();
+  for (const i of open) {
+    const s = stateOf(i, lanes, now);
+    if (typeof s !== 'string' && s.column !== 'ready' && s.column !== 'landed') ids.add(i.id);
+  }
+  return ids;
+}
+
+/** Columns with at least one card; every column when the board is empty. */
+export const visibleColumns = (counts: Record<Column, number>): Column[] => {
+  const shown = COLUMNS.filter((c) => counts[c] > 0);
+  return shown.length ? shown : COLUMNS;
+};
 
 export type Cell = { cards: Card[]; more: number };
 export type Swimlane = { key: string; name: string; total: number; cells: Record<Column, Cell> };

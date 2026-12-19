@@ -7,7 +7,21 @@ import type { Decision } from '../../src/poker/domain/types';
 import { appendRun, type Run } from '../../src/run/domain';
 import { appendReview, type Review } from '../../src/review/domain';
 import { toDispatch } from '../../src/dispatch/domain';
-import { buildBoard, doneDate, inLandedWindow, REMOVED_LANE, NO_LANE, stateOf, type BoardInput, type Card } from '../../src/board/domain';
+import {
+  buildBoard,
+  COLUMN_LABEL,
+  COLUMNS,
+  doneDate,
+  handedOffIds,
+  inLandedWindow,
+  REMOVED_LANE,
+  NO_LANE,
+  stateOf,
+  SUMMARY_MAX,
+  visibleColumns,
+  type BoardInput,
+  type Card,
+} from '../../src/board/domain';
 
 const LANES: LaneRef[] = DEFAULT_LANES.map(toLaneRef); // feature (plan-first), tests (autonomous), ui, docs
 const NOW = Date.parse('2026-12-19T12:00:00.000Z');
@@ -122,6 +136,7 @@ describe('stateOf: columns and precedence', () => {
       label: 'Lane fit?',
       appearance: 'moved',
       tooltip: 'May not fit the Tests lane: it only changes test files, and this work item names services/export/worker.ts.',
+      explain: true,
     });
     // Unknown fit (no paths read yet) is never a tag; a fitting item gets none either.
     expect(card({ readiness: scored }).tags.some((t) => t.label === 'Lane fit?')).toBe(false);
@@ -129,7 +144,7 @@ describe('stateOf: columns and precedence', () => {
 
     const outside = card({ runs: runs(run('r1', { files: ['test/a.test.ts', 'src/pay.ts'] })) });
     expect(outside.column).toBe('review');
-    expect(outside.tags).toContainEqual({ label: 'Outside lane', appearance: 'moved', tooltip: '1 file outside the Tests lane: src/pay.ts.' });
+    expect(outside.tags).toContainEqual({ label: 'Outside lane', appearance: 'moved', tooltip: '1 file outside the Tests lane: src/pay.ts.', explain: true });
     const relay = card({ runs: runs(run('r1', { files: ['src/pay.ts'], source: { kind: 'delegate-relay', version: 1, tool: 'codex' } })) });
     expect(relay.tags.find((t) => t.label === 'Outside lane')?.tooltip).toContain('(the relay lists the whole working tree)');
     expect(card({ runs: runs(run('r1', { files: ['test/a.test.ts'] })) }).tags.some((t) => t.label === 'Outside lane')).toBe(false);
@@ -138,7 +153,12 @@ describe('stateOf: columns and precedence', () => {
   it('tags a Ready card that is in progress in Jira, without moving it', () => {
     const c = card({ inProgress: true });
     expect(c.column).toBe('ready');
-    expect(c.tags.at(-1)).toEqual({ label: 'In progress in Jira', appearance: 'inprogress', tooltip: 'No hand-off recorded. Mark it as dispatched if an agent has it.' });
+    expect(c.tags.at(-1)).toEqual({
+      label: 'In progress in Jira',
+      appearance: 'inprogress',
+      tooltip: 'No hand-off recorded. Mark it as dispatched if an agent has it.',
+      explain: true,
+    });
     expect(card({ inProgress: true, runs: runs(run('r1')) }).tags.some((t) => t.label === 'In progress in Jira')).toBe(false);
   });
 
@@ -204,16 +224,13 @@ describe('stateOf: columns and precedence', () => {
     expect(card({ ...base, runs: 'garbled', decision: decision({ reviewer: 'agent' }) }).column).toBe('landed');
   });
 
-  it('Landed without review says Not reviewed, never Awaiting review; verdict tags stay', () => {
+  it('Landed without review says so once, in the reason: no Awaiting review or Not reviewed tag; verdict tags stay', () => {
     const base = { done: true, outcome: outcome() };
     const labels = (c: ReturnType<typeof card>) => c.tags.map((t) => t.label);
     const unreviewed = card({ ...base, runs: runs(run('r1')) });
     expect(unreviewed).toMatchObject({ column: 'landed', reason: 'Done on 2026-12-15 without review.' });
     expect(labels(unreviewed)).not.toContain('Awaiting review');
-    expect(unreviewed.tags.find((t) => t.label === 'Not reviewed')).toMatchObject({
-      appearance: 'default',
-      tooltip: 'Done without a review sign-off on the latest run.',
-    });
+    expect(labels(unreviewed)).not.toContain('Not reviewed');
     expect(labels(card({ ...base, runs: runs(run('r1')), reviews: reviews(review()) }))).toContain('Approved');
     const cr = card({ ...base, runs: runs(run('r1')), reviews: reviews(review({ verdict: 'changes-requested', note: 'x' })) });
     expect(labels(cr)).toContain('Changes requested');
@@ -229,7 +246,8 @@ describe('stateOf: columns and precedence', () => {
     const readiness = { score: 85, band: 'agent', bandCapped: true, criteria: [{ id: 'risk', domains: ['payments'] }] } as never;
     const c = card({ readiness });
     expect(c.tags.some((t) => t.label === 'Risky')).toBe(true);
-    expect(card({ summary: 'x'.repeat(80) }).summary).toHaveLength(60);
+    expect(card({ summary: 'x'.repeat(80) }).summary).toHaveLength(80);
+    expect(card({ summary: 'x'.repeat(120) }).summary).toHaveLength(SUMMARY_MAX);
   });
 });
 
@@ -269,5 +287,24 @@ describe('buildBoard', () => {
     expect(b.skipped).toEqual({ human: 1, voting: 1, undecided: 0, old: 0 });
     const c: Card = tests.cells.ready.cards[0]!;
     expect(c.key).toBe('KAN-0');
+  });
+});
+
+describe('Work items and the board agree (board review)', () => {
+  it('names the first column To hand off', () => {
+    expect(COLUMN_LABEL.ready).toBe('To hand off');
+  });
+
+  it('handedOffIds lists open items past To hand off, not ready, landed or undecided ones', () => {
+    const ready = input({ id: '1' });
+    const inReview = input({ id: '2', runs: runs(run('r1')) });
+    const undecided = input({ id: '3', decision: null });
+    expect([...handedOffIds([ready, inReview, undecided], LANES, NOW)]).toEqual(['2']);
+  });
+
+  it('shows only columns with cards, or all six on an empty board', () => {
+    const counts = Object.fromEntries(COLUMNS.map((c) => [c, 0])) as Parameters<typeof visibleColumns>[0];
+    expect(visibleColumns(counts)).toEqual(COLUMNS);
+    expect(visibleColumns({ ...counts, landed: 3, review: 1 })).toEqual(['review', 'landed']);
   });
 });

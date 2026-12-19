@@ -138,6 +138,10 @@ export function reworkSourceText(s: { review: number; reopened: number }): strin
   return parts.length ? `(${parts.join(', ')})` : '';
 }
 
+/** One wording for every outcome line on the board: "8 delivered · 1 reworked (13%)". */
+export const outcomeLine = (s: { delivered: number; reworked: number }) =>
+  `${s.delivered} delivered · ${s.reworked} reworked (${s.delivered === 0 ? 0 : Math.round((s.reworked / s.delivered) * 100)}%)`;
+
 /** Share delivered without rework, 0–100. */
 export const firstTimeRightPct = (s: { delivered: number; reworked: number }) =>
   s.delivered === 0 ? 0 : Math.round(((s.delivered - s.reworked) / s.delivered) * 100);

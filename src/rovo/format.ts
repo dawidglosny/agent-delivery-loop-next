@@ -12,9 +12,14 @@ export type Candidate = {
   decision: DecisionProperty | null;
   /** The decision's lane against current settings (decisionLaneState); not routable keeps it off "ready". */
   laneState?: LaneState | null;
+  /** Already handed off for the current decision (dispatched, run recorded, rework or attention). Optional: Rovo leaves it out. */
+  handedOff?: boolean;
 };
 
-export type Group = 'ready' | 'quickWin' | 'keepHuman' | 'unscored' | 'needsWork';
+export type Group = 'ready' | 'quickWin' | 'keepHuman' | 'unscored' | 'needsWork' | 'inDelivery';
+
+/** A quick win is a "Ready with gaps" item at most this many gaps away from Agent-ready. */
+export const QUICK_WIN_MAX_GAPS = 2;
 
 const TIER = { small: 'S', medium: 'M', large: 'L' } as const;
 const tokens = (n: number) => (n >= 1_000_000 ? `${n / 1_000_000}M` : `${Math.round(n / 1000)}k`);
@@ -38,13 +43,17 @@ export function groupOf(c: Candidate): Group {
   // The team's decision wins over the score.
   if (d) {
     if (d.option === 'human') return 'keepHuman';
-    return c.laneState && !isRoutable(c.laneState.status) ? 'needsWork' : 'ready';
+    if (c.laneState && !isRoutable(c.laneState.status)) return 'needsWork';
+    // Handed off is no longer "ready": the Agent work tab tracks it from here.
+    return c.handedOff ? 'inDelivery' : 'ready';
   }
   if (!r) return 'unscored';
   if (r.bandCapped) return 'keepHuman';
   if (r.band === 'agent') return 'ready';
-  if (r.gaps.length > 0 && r.projectedScore >= 80) return 'quickWin';
-  return r.band === 'human' ? 'keepHuman' : 'needsWork';
+  if (r.band === 'human') return 'keepHuman';
+  // Only "Ready with gaps" items a fix or two from Agent-ready are quick (a 52 with 5 gaps is not).
+  if (r.gaps.length > 0 && r.gaps.length <= QUICK_WIN_MAX_GAPS && r.projectedScore >= 80) return 'quickWin';
+  return 'needsWork';
 }
 
 export function readinessText(key: string, r: StoredResult | null): string {
@@ -71,6 +80,7 @@ const GROUP_TITLE: Record<Group, string> = {
   keepHuman: 'Keep human',
   needsWork: 'Needs refinement',
   unscored: 'Not scored yet',
+  inDelivery: 'In delivery (handed off to an agent)',
 };
 
 export function candidatesText(projectKey: string, scope: string, items: Candidate[]): string {
@@ -78,7 +88,7 @@ export function candidatesText(projectKey: string, scope: string, items: Candida
   const groups = new Map<Group, Candidate[]>();
   for (const c of items) groups.set(groupOf(c), [...(groups.get(groupOf(c)) ?? []), c]);
   const out = [`${items.length} open work items in ${projectKey} (${scope}).`];
-  for (const g of ['ready', 'quickWin', 'keepHuman', 'needsWork', 'unscored'] as Group[]) {
+  for (const g of ['ready', 'quickWin', 'needsWork', 'keepHuman', 'inDelivery', 'unscored'] as Group[]) {
     const list = groups.get(g);
     if (!list?.length) continue;
     out.push('', `${GROUP_TITLE[g]}:`);

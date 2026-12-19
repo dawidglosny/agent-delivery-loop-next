@@ -44,6 +44,23 @@ describe('Rovo grouping (spec delta §6)', () => {
     expect(groupOf(c({ ...tp14, projectedScore: 75 }))).toBe('needsWork');
   });
 
+  it('a decided item already handed off is In delivery, not ready (board review)', () => {
+    expect(groupOf({ ...c(tp14, decision()), handedOff: true })).toBe('inDelivery');
+    expect(groupOf({ ...c(tp14, decision()), handedOff: false })).toBe('ready');
+    // A human decision or an undecided item never counts as handed off.
+    expect(groupOf({ ...c(tp14, decision({ option: 'human' })), handedOff: true })).toBe('keepHuman');
+    expect(groupOf({ ...c(perfect), handedOff: true })).toBe('ready');
+  });
+
+  it('quick wins are Ready with gaps and at most two gaps away (board review)', () => {
+    const gap = tp14.gaps[0]!;
+    expect(groupOf(c({ ...tp14, gaps: [gap] }))).toBe('quickWin');
+    expect(groupOf(c({ ...tp14, gaps: [gap, gap] }))).toBe('quickWin');
+    expect(groupOf(c({ ...tp14, gaps: [gap, gap, gap], projectedScore: 100 }))).toBe('needsWork');
+    // A Not ready item is never a quick win, however high its projection.
+    expect(groupOf(c({ ...tp14, score: 52, band: 'human', gaps: [gap], projectedScore: 100 }))).toBe('keepHuman');
+  });
+
   it('describes decisions', () => {
     expect(decisionText(null)).toBe('no team decision yet');
     expect(decisionText(decision({ status: 'voting' }))).toBe('Task Poker vote in progress');
@@ -82,6 +99,8 @@ describe('project rows', () => {
     });
     expect(row).toMatchObject({ score: 72, band: 'hybrid', gapCount: 2, projectedScore: 95, group: 'ready', decision: { option: 'agent' } });
     expect(toRow({ id: '1', key: 'TP-1' })).toMatchObject({ score: null, group: 'unscored', summary: '' });
+    const handed = { id: '10015', key: 'TP-14', properties: { 'next.aifit.result': tp14, 'next.taskpoker.decision': decision() } };
+    expect(toRow(handed, [], true).group).toBe('inDelivery');
   });
 });
 
