@@ -5,8 +5,10 @@ import type { CriterionId, DictionaryKey, Settings } from './types';
  * Bump on every change to the engine's default rules (spec §13).
  * 2 (KAN-16): the payments dictionary no longer has the bare word "card"; paths under an
  * out-of-scope heading are not read. Stored results re-score lazily (isStale).
+ * 3 (KAN-19): terms also match their English plural (-s, -es), and a term made of
+ * punctuation ("???") matches right after a word.
  */
-export const RUBRIC_CODE_VERSION = 2;
+export const RUBRIC_CODE_VERSION = 3;
 
 export const effectiveRubricVersion = (settings: Settings): number =>
   settings.rubricVersion * 1000 + RUBRIC_CODE_VERSION;
