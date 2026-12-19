@@ -132,8 +132,10 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
   if (latest) tags.push({ label: `Run: ${statusLabel(latest.status)}`, appearance: 'default', tooltip: 'As the agent reported it (not verified).' });
   const outside = latest ? runFit(ls?.lane, latest.files, latest.source?.kind === 'delegate-relay') : null;
   if (outside) tags.push({ label: 'Outside lane', appearance: 'moved', tooltip: outside.text, explain: true });
-  // Done work is no longer waiting: the Landed reason already says "without review", so no tag repeats it.
-  if (review && !(review.kind === 'awaiting' && i.done) && ['approved', 'changes-requested', 'awaiting'].includes(review.kind)) {
+  // Done work is no longer waiting: say plainly that it landed without a sign-off (kept on purpose, c063495).
+  if (review?.kind === 'awaiting' && i.done) {
+    tags.push({ label: 'Not reviewed', appearance: 'default', tooltip: 'Done without a review sign-off on the latest run.' });
+  } else if (review && ['approved', 'changes-requested', 'awaiting'].includes(review.kind)) {
     tags.push({ label: review.label, appearance: review.appearance, tooltip: review.text });
   }
 

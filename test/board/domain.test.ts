@@ -224,13 +224,16 @@ describe('stateOf: columns and precedence', () => {
     expect(card({ ...base, runs: 'garbled', decision: decision({ reviewer: 'agent' }) }).column).toBe('landed');
   });
 
-  it('Landed without review says so once, in the reason: no Awaiting review or Not reviewed tag; verdict tags stay', () => {
+  it('Landed without review says Not reviewed, never Awaiting review; verdict tags stay', () => {
     const base = { done: true, outcome: outcome() };
     const labels = (c: ReturnType<typeof card>) => c.tags.map((t) => t.label);
     const unreviewed = card({ ...base, runs: runs(run('r1')) });
     expect(unreviewed).toMatchObject({ column: 'landed', reason: 'Done on 2026-12-15 without review.' });
     expect(labels(unreviewed)).not.toContain('Awaiting review');
-    expect(labels(unreviewed)).not.toContain('Not reviewed');
+    expect(unreviewed.tags.find((t) => t.label === 'Not reviewed')).toMatchObject({
+      appearance: 'default',
+      tooltip: 'Done without a review sign-off on the latest run.',
+    });
     expect(labels(card({ ...base, runs: runs(run('r1')), reviews: reviews(review()) }))).toContain('Approved');
     const cr = card({ ...base, runs: runs(run('r1')), reviews: reviews(review({ verdict: 'changes-requested', note: 'x' })) });
     expect(labels(cr)).toContain('Changes requested');

@@ -28,8 +28,8 @@ A Forge app for Jira Cloud that helps a software team decide **which work items 
    - Files outside the lane's kind are flagged.
 6. **Review sign-off.** Another person with edit permission (never the one who recorded the run) can *Approve* or *Request changes* on the latest completed run. A newer run or a re-decide makes the verdict out of date. A verdict never changes the work item's status.
 7. **The board** (project → *Delegation board (Next)*).
-   - *Work items* groups open items into *Ready for an agent*, *Quick wins*, *Keep human*, *Needs refinement* and *Not scored yet*, with score, gaps, the decision, the last run and its review.
-   - *Agent work* shows decided agent and hybrid work as a read-only state machine by lane: *Ready for agent → Dispatched → In review → Landed / Rework*, plus *Needs attention*. Each card says why it is there. A Landed card that was done without a review sign-off is tagged *Not reviewed*.
+   - *Work items* groups open items into *Ready for an agent*, *Quick wins*, *Needs refinement*, *Keep human*, *In delivery* and *Not scored yet*, with score, gaps, the decision, the last run and its review. A quick win is *Ready with gaps* with at most 2 gaps. *In delivery* is decided agent or hybrid work already handed off; the *Agent work* tab follows it from there.
+   - *Agent work* shows decided agent and hybrid work as a read-only state machine by lane: *To hand off → Dispatched → In review → Landed / Rework*, plus *Needs attention*. Each card says why it is there, and columns that are empty everywhere are hidden. A Landed card that was done without a review sign-off is tagged *Not reviewed*.
 8. **Outcomes.** Delivery is tracked per work item from Jira status changes. *Delivery outcomes* on the board show first-time-right rates by option, AI-Fit band and lane. Rework is a reopen after Done, or changes requested in review, counted once per item.
 
 **Settings** (Jira settings → Apps → *AI-Fit settings (Next)*, Jira admins) include:
@@ -80,7 +80,7 @@ Expected bands for the demo items (default settings: Agent-ready ≥ 80, Ready w
 | Retry the nightly export when the storage API returns 503 | Agent-ready | Clear criteria, small scope, context links |
 | Create user registration form | Ready with gaps | No acceptance criteria, no design link |
 | Migrate card payments and stored tokens… | Ready with gaps, **risk-capped** | Payments and credentials: the risk cap stops it from being agent-ready |
-| Improve dashboard performance | Keep human | Vague, large, no criteria |
+| Improve dashboard performance | Not ready | Vague, large, no criteria |
 | Export the usage report as CSV | Agent-ready | Linked as blocked by the retry work item; the Dependencies criterion shows it |
 | Fix the wrong currency symbol on the pricing page footer | Agent-ready | Small, precise bug fix |
 
