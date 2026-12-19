@@ -1,6 +1,6 @@
 import { isAutonomous } from '../../aifit/engine/lanes';
 import { laneGuard, type GuardReadiness, type LaneRef } from './lanes';
-import type { ConsensusLabel, ModelTier, Option, PokerSettings, Result, Reviewer, Vote } from './types';
+import { hasHumanEffort, type ConsensusLabel, type ModelTier, type Option, type PokerSettings, type Result, type Reviewer, type Vote } from './types';
 
 const OPTIONS: Option[] = ['human', 'agent', 'hybrid'];
 const TIER_RANK: Record<ModelTier, number> = { small: 0, medium: 1, large: 2 };
@@ -34,10 +34,14 @@ export function consensusLabel(pct: number, isTie: boolean, s: PokerSettings): C
   return 'split';
 }
 
-/** Median of the human estimates, snapped up to the deck; null when nobody estimated. */
-export function storyPointsOf(votes: Vote[], s: PokerSettings): number | null {
+/**
+ * Median of the human-effort estimates cast with `option`, snapped up to the deck; null
+ * when nobody estimated or on a tie. Estimates of different options are not mixed:
+ * building it (human) is not the same work as reviewing an agent's PR.
+ */
+export function storyPointsOf(votes: Vote[], s: PokerSettings, option: Option | null): number | null {
   const points = votes
-    .filter((v) => v.option === 'human' && typeof v.storyPoints === 'number')
+    .filter((v) => v.option === option && hasHumanEffort(v) && typeof v.storyPoints === 'number')
     .map((v) => v.storyPoints as number);
   return points.length ? snapUp(median(points), s.storyPointDeck) : null;
 }
@@ -101,7 +105,7 @@ export function aggregate(votes: Vote[], s: PokerSettings, lanes: LaneRef[] = []
       tokenBudget: delegated.length ? snapUp(median(delegated.map((v) => v.tokenBudget)), s.tokenBudgets) : 0,
       iterationLimit: delegated.length ? snapUp(median(delegated.map((v) => v.iterationLimit)), s.iterationLimits) : 0,
       reviewer,
-      storyPoints: storyPointsOf(votes, s),
+      storyPoints: storyPointsOf(votes, s, winner),
       lane: suggestLane(delegated, winner, reviewer, lanes, readiness),
     },
   };

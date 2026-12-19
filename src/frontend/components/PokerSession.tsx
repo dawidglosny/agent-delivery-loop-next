@@ -31,6 +31,7 @@ import { decisionLabel } from '../../poker/domain/property';
 import {
   DEFAULT_AGENT_VOTE,
   DEFAULT_POKER_SETTINGS as SETTINGS,
+  hasHumanEffort,
   type ModelTier,
   type Option,
   type Reviewer,
@@ -60,6 +61,12 @@ const OPTIONS: { value: Option; label: string; icon: 'person' | 'ai-agent' | 'pe
 ];
 const OPTION_LABEL: Record<Option, string> = { human: 'Human', agent: 'Agent', hybrid: 'Hybrid' };
 const TIER_LABEL: Record<ModelTier, string> = { small: 'Small', medium: 'Medium', large: 'Large' };
+const TIER_SHORT: Record<ModelTier, string> = { small: 'S', medium: 'M', large: 'L' };
+const TIER_HINT: Record<ModelTier, string> = {
+  small: 'Small model: cheapest, for small mechanical changes.',
+  medium: 'Medium model: the default for most work.',
+  large: 'Large model: most capable, for hard or cross-cutting work.',
+};
 const CONSENSUS: Record<string, { label: string; appearance: 'success' | 'moved' | 'removed' }> = {
   strong: { label: 'Strong', appearance: 'success' },
   majority: { label: 'Majority', appearance: 'moved' },
@@ -73,28 +80,35 @@ const reviewerOptions = [
   { label: 'A person reviews the PR', value: 'human' },
   { label: 'Another agent reviews the PR', value: 'agent' },
 ];
+const hint = (text: string) => (
+  <Text size="small" color="color.text.subtle">
+    {text}
+  </Text>
+);
 
+// Every control in the vote form is 32px high, like a default Button and a compact Select:
+// 2px padding + the 24px icon + a 2px border on both states, so selecting does not resize it.
 const pillBase = {
-  paddingBlock: 'space.075',
+  paddingBlock: 'space.025',
   paddingInline: 'space.150',
   borderRadius: 'border.radius.200',
   borderStyle: 'solid',
+  borderWidth: 'border.width.selected',
 } as const;
 const pill = xcss({
   ...pillBase,
-  borderWidth: 'border.width',
   borderColor: 'color.border',
   backgroundColor: 'elevation.surface',
   ':hover': { backgroundColor: 'elevation.surface.hovered' },
 });
 const pillSelected = xcss({
   ...pillBase,
-  borderWidth: 'border.width.selected',
   borderColor: 'color.border.selected',
   backgroundColor: 'color.background.selected',
   ':hover': { backgroundColor: 'color.background.selected.hovered' },
 });
 const shareBox = xcss({ width: '120px' });
+const fieldBox = xcss({ width: '200px' });
 
 const paramsFrom = (v: Partial<Vote> | null | undefined, fallbackOption: Option | null = null): Params => ({
   option: (v?.option as Option | undefined) ?? fallbackOption,
@@ -118,6 +132,7 @@ const payloadOf = (p: Params) =>
         iterationLimit: p.iterationLimit,
         reviewer: p.reviewer,
         lane: p.lane,
+        ...(hasHumanEffort(p) ? { storyPoints: p.storyPoints } : {}),
       };
 
 /** Why agent or hybrid parameters cannot be submitted yet, checked again on the server. */
@@ -232,11 +247,24 @@ const OptionCards = ({
 );
 
 /** Planning poker for human work: pick a card; pick it again to clear. */
-const EstimatePicker = ({ value, onChange, disabled }: { value: number | null; onChange: (n: number | null) => void; disabled?: boolean }) => (
+const EstimatePicker = ({
+  value,
+  onChange,
+  disabled,
+  label = 'Estimate (story points)',
+  help,
+}: {
+  value: number | null;
+  onChange: (n: number | null) => void;
+  disabled?: boolean;
+  label?: string;
+  help?: string;
+}) => (
   <Stack space="space.075">
     <Text size="small" weight="medium">
-      Estimate (story points)
+      {label}
     </Text>
+    {help && hint(help)}
     <Inline space="space.075" shouldWrap>
       {SETTINGS.storyPointDeck.map((n) => (
         <Button key={n} isSelected={value === n} isDisabled={disabled} onClick={() => onChange(value === n ? null : n)}>
@@ -275,39 +303,52 @@ const ParamsEditor = ({
   return (
     <Stack space="space.150">
       <LanePicker p={p} lanes={lanes} onChange={onChange} disabled={disabled} records={records} readiness={readiness} fit={fit} />
-      <Inline space="space.200" shouldWrap alignBlock="end">
-        <Stack space="space.050">
-          <Text size="small" weight="medium">
-            Model tier
-          </Text>
-          <ButtonGroup label="Model tier">
-            {SETTINGS.modelTiers.map((t) => (
-              <Button key={t} isSelected={p.modelTier === t} isDisabled={disabled} onClick={() => onChange({ ...p, modelTier: t })}>
-                {TIER_LABEL[t]}
-              </Button>
-            ))}
-          </ButtonGroup>
-        </Stack>
-        <Stack space="space.050">
-          <Label labelFor="tp-budget">Token budget</Label>
-          <Select
-            inputId="tp-budget"
-            isDisabled={disabled}
-            options={budgetOptions}
-            value={budgetOptions.find((o) => o.value === p.tokenBudget)}
-            onChange={(o: { value: number }) => onChange({ ...p, tokenBudget: o.value })}
-          />
-        </Stack>
-        <Stack space="space.050">
-          <Label labelFor="tp-iterations">Iteration limit</Label>
-          <Select
-            inputId="tp-iterations"
-            isDisabled={disabled}
-            options={iterationOptions}
-            value={iterationOptions.find((o) => o.value === p.iterationLimit)}
-            onChange={(o: { value: number }) => onChange({ ...p, iterationLimit: o.value })}
-          />
-        </Stack>
+      <Inline space="space.200" shouldWrap alignBlock="start">
+        <Box xcss={fieldBox}>
+          <Stack space="space.050">
+            <Text size="small" weight="medium">
+              Model tier
+            </Text>
+            <ButtonGroup label="Model tier">
+              {SETTINGS.modelTiers.map((t) => (
+                <Tooltip key={t} content={TIER_HINT[t]}>
+                  <Button isSelected={p.modelTier === t} isDisabled={disabled} onClick={() => onChange({ ...p, modelTier: t })}>
+                    {TIER_SHORT[t]}
+                  </Button>
+                </Tooltip>
+              ))}
+            </ButtonGroup>
+            {hint(TIER_HINT[p.modelTier])}
+          </Stack>
+        </Box>
+        <Box xcss={fieldBox}>
+          <Stack space="space.050">
+            <Label labelFor="tp-budget">Token budget</Label>
+            <Select
+              inputId="tp-budget"
+              spacing="compact"
+              isDisabled={disabled}
+              options={budgetOptions}
+              value={budgetOptions.find((o) => o.value === p.tokenBudget)}
+              onChange={(o: { value: number }) => onChange({ ...p, tokenBudget: o.value })}
+            />
+            {hint('The agent stops once it has used this many tokens.')}
+          </Stack>
+        </Box>
+        <Box xcss={fieldBox}>
+          <Stack space="space.050">
+            <Label labelFor="tp-iterations">Iteration limit</Label>
+            <Select
+              inputId="tp-iterations"
+              spacing="compact"
+              isDisabled={disabled}
+              options={iterationOptions}
+              value={iterationOptions.find((o) => o.value === p.iterationLimit)}
+              onChange={(o: { value: number }) => onChange({ ...p, iterationLimit: o.value })}
+            />
+            {hint('Build, test and fix rounds before the agent stops.')}
+          </Stack>
+        </Box>
       </Inline>
       <Stack space="space.050">
         <Text size="small" weight="medium">
@@ -320,7 +361,21 @@ const ParamsEditor = ({
           value={p.reviewer}
           onChange={(e) => onChange({ ...p, reviewer: (e.target.value as Reviewer) ?? 'human' })}
         />
+        {hint(
+          p.reviewer === 'human'
+            ? 'A person approves the pull request before it merges, so estimate their effort below.'
+            : 'An AI reviewer checks the pull request; no person is planned, so there is nothing to estimate.',
+        )}
       </Stack>
+      {hasHumanEffort(p) && (
+        <EstimatePicker
+          label="Human effort (story points)"
+          help={p.option === 'hybrid' ? 'Finishing the draft and reviewing the PR.' : "Reviewing the agent's PR."}
+          value={p.storyPoints}
+          onChange={(n) => onChange({ ...p, storyPoints: n })}
+          disabled={disabled}
+        />
+      )}
       {blocker && (
         <Stack space="space.025">
           <Text size="small" color={blocker.field === 'reviewer' ? 'color.text.danger' : 'color.text.subtle'}>
@@ -377,7 +432,7 @@ const paramsText = (
     ? typeof v.storyPoints === 'number'
       ? `${v.storyPoints} story points`
       : 'No agent · no estimate'
-    : `${v.lane ? `${lanes.find((l) => l.key === v.lane)?.name ?? v.lane} lane · ` : ''}${TIER_LABEL[v.modelTier]} · ≤ ${formatTokens(v.tokenBudget)} tokens · ${v.iterationLimit} iterations · ${v.reviewer === 'agent' ? 'AI review' : 'Human review'}`;
+    : `${v.lane ? `${lanes.find((l) => l.key === v.lane)?.name ?? v.lane} lane · ` : ''}${TIER_LABEL[v.modelTier]} · ≤ ${formatTokens(v.tokenBudget)} tokens · ${v.iterationLimit} iterations · ${v.reviewer === 'agent' ? 'AI review' : 'Human review'}${v.reviewer === 'human' && typeof v.storyPoints === 'number' ? ` (${v.storyPoints} SP)` : ''}`;
 
 // ---------- main component
 
@@ -676,7 +731,7 @@ export const PokerSession = () => {
           </Text>
         )}
         <Text size="small" color="color.text.subtle">
-          After finalize, the decision is saved on the work item: the agent setup, or the estimate when a human builds it.
+          After finalize, the decision is saved on the work item: the agent setup, and the story point estimate of any human work: building it, or reviewing the agent's PR.
         </Text>
         {CancelSession}
       </Stack>
@@ -717,10 +772,10 @@ export const PokerSession = () => {
         {r.suggested.storyPoints !== null && (
           <Inline space="space.100" alignBlock="center" shouldWrap>
             <Text size="small" weight="medium">
-              Human estimates
+              {r.suggested.option === 'human' ? 'Human estimates' : `Human effort estimates (${OPTION_LABEL[r.suggested.option ?? 'agent']} votes)`}
             </Text>
             {(s.votes ?? [])
-              .filter((v) => v.option === 'human' && typeof v.storyPoints === 'number')
+              .filter((v) => v.option === r.suggested.option && hasHumanEffort(v) && typeof v.storyPoints === 'number')
               .map((v) => (
                 <Badge key={v.voterId}>{v.storyPoints as number}</Badge>
               ))}
