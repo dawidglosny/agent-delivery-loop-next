@@ -50,9 +50,9 @@ export function groupOf(c: Candidate): Group {
   if (!r) return 'unscored';
   if (r.bandCapped) return 'keepHuman';
   if (r.band === 'agent') return 'ready';
-  if (r.band === 'human') return 'keepHuman';
   // Only "Ready with gaps" items a fix or two from Agent-ready are quick (a 52 with 5 gaps is not).
-  if (r.gaps.length > 0 && r.gaps.length <= QUICK_WIN_MAX_GAPS && r.projectedScore >= 80) return 'quickWin';
+  if (r.band === 'hybrid' && r.gaps.length > 0 && r.gaps.length <= QUICK_WIN_MAX_GAPS && r.projectedScore >= 80) return 'quickWin';
+  // Keep human is a decision (Task Poker or a risk cap), never a low score: a low score needs refinement.
   return 'needsWork';
 }
 

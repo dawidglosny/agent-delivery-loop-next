@@ -40,7 +40,7 @@ describe('Rovo grouping (spec delta §6)', () => {
     expect(groupOf(c(perfect))).toBe('ready');
     expect(groupOf(c(tp14))).toBe('quickWin');
     expect(groupOf(c({ ...tp14, bandCapped: true }))).toBe('keepHuman');
-    expect(groupOf(c({ ...tp14, band: 'human', projectedScore: 70 }))).toBe('keepHuman');
+    expect(groupOf(c({ ...tp14, band: 'human', projectedScore: 70 }))).toBe('needsWork');
     expect(groupOf(c({ ...tp14, projectedScore: 75 }))).toBe('needsWork');
   });
 
@@ -57,8 +57,8 @@ describe('Rovo grouping (spec delta §6)', () => {
     expect(groupOf(c({ ...tp14, gaps: [gap] }))).toBe('quickWin');
     expect(groupOf(c({ ...tp14, gaps: [gap, gap] }))).toBe('quickWin');
     expect(groupOf(c({ ...tp14, gaps: [gap, gap, gap], projectedScore: 100 }))).toBe('needsWork');
-    // A Not ready item is never a quick win, however high its projection.
-    expect(groupOf(c({ ...tp14, score: 52, band: 'human', gaps: [gap], projectedScore: 100 }))).toBe('keepHuman');
+    // A Not ready item is never a quick win, however high its projection, and a low score is not "Keep human".
+    expect(groupOf(c({ ...tp14, score: 52, band: 'human', gaps: [gap], projectedScore: 100 }))).toBe('needsWork');
   });
 
   it('describes decisions', () => {
