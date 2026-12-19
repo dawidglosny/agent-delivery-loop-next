@@ -13,6 +13,11 @@ export type Line = {
   textNoCode: string;
   /** Index into `headings` of the closest preceding heading, or -1. */
   headingIndex: number;
+  /**
+   * The text with inline code as Markdown code spans. Set only when it differs
+   * from `text` (the line has inline code); readers fall back to `text`.
+   */
+  markdown?: string;
 };
 
 export type Heading = { level: number; text: string; lineIndex: number; pseudo: boolean };
@@ -25,7 +30,31 @@ export type AdfExtract = {
   truncated: boolean;
 };
 
-type Inline = { text: string; textNoCode: string };
+/** `md` is the Markdown text; `code` buffers adjacent inline code until it is written as one span. */
+type Inline = { text: string; textNoCode: string; md: string; code: string };
+
+const inline = (): Inline => ({ text: '', textNoCode: '', md: '', code: '' });
+
+/**
+ * A CommonMark code span: the fence is one backtick longer than the longest run
+ * inside, and a space pads code that starts or ends with a backtick, or that
+ * starts and ends with a space (CommonMark strips one space from each side).
+ */
+export function codeSpan(code: string): string {
+  if (!code) return '';
+  const longest = Math.max(0, ...(code.match(/`+/g) ?? []).map((r) => r.length));
+  const fence = '`'.repeat(longest + 1);
+  const pad =
+    code.startsWith('`') || code.endsWith('`') || (code.startsWith(' ') && code.endsWith(' ') && code.trim() !== '');
+  return pad ? `${fence} ${code} ${fence}` : `${fence}${code}${fence}`;
+}
+
+/** Write buffered inline code to the Markdown text. */
+const flush = (acc: Inline): Inline => {
+  acc.md += codeSpan(acc.code);
+  acc.code = '';
+  return acc;
+};
 
 const URL_IN_TEXT = /https?:\/\/[^\s<>"')\]]+/g;
 const PSEUDO_HEADING_MAX = 60;
@@ -73,12 +102,17 @@ export function extractAdf(doc: AdfNode | null | undefined): AdfExtract {
           for (const u of t.match(URL_IN_TEXT) ?? []) addLink(u);
           if (isCode) out.hasCode = true;
           acc.text += t;
-          if (!isCode) acc.textNoCode += t;
+          if (isCode) acc.code += t;
+          else {
+            acc.textNoCode += t;
+            flush(acc).md += t;
+          }
           break;
         }
         case 'hardBreak':
           acc.text += '\n';
           acc.textNoCode += '\n';
+          flush(acc).md += '\n';
           break;
         case 'inlineCard':
           addLink(n.attrs?.url);
@@ -89,6 +123,7 @@ export function extractAdf(doc: AdfNode | null | undefined): AdfExtract {
           const label = typeof n.attrs?.text === 'string' ? take(n.attrs.text) : '';
           acc.text += label;
           acc.textNoCode += label;
+          flush(acc).md += label;
           break;
         }
         default:
@@ -98,18 +133,24 @@ export function extractAdf(doc: AdfNode | null | undefined): AdfExtract {
     return acc;
   };
 
-  const pushLine = (kind: LineKind, inline: Inline) => {
-    const text = inline.text.trim();
-    const textNoCode = inline.textNoCode.trim();
-    if (!text && kind !== 'code') return;
-    out.lines.push({ kind, text, textNoCode, headingIndex: out.headings.length - 1 });
+  /** The Markdown text, only when it differs from the plain text (additive, optional). */
+  const markdownOf = (text: string, md: string) => {
+    const m = md.trim();
+    return m !== text ? { markdown: m } : {};
   };
 
-  const pushHeading = (level: number, text: string, pseudo: boolean) => {
+  const pushLine = (kind: LineKind, acc: Inline) => {
+    const text = acc.text.trim();
+    const textNoCode = acc.textNoCode.trim();
+    if (!text && kind !== 'code') return;
+    out.lines.push({ kind, text, textNoCode, headingIndex: out.headings.length - 1, ...markdownOf(text, flush(acc).md) });
+  };
+
+  const pushHeading = (level: number, text: string, md: string, pseudo: boolean) => {
     const t = text.trim();
     if (!t) return;
     out.headings.push({ level, text: t, lineIndex: out.lines.length, pseudo });
-    out.lines.push({ kind: 'heading', text: t, textNoCode: t, headingIndex: out.headings.length - 1 });
+    out.lines.push({ kind: 'heading', text: t, textNoCode: t, headingIndex: out.headings.length - 1, ...markdownOf(t, md) });
   };
 
   const paragraph = (n: AdfNode) => {
@@ -120,13 +161,14 @@ export function extractAdf(doc: AdfNode | null | undefined): AdfExtract {
       (first.text ?? '').trim().length > 0 &&
       (first.text ?? '').trim().length <= PSEUDO_HEADING_MAX;
     if (firstIsStrong && first) {
-      const headInline = collectInline([first], { text: '', textNoCode: '' });
-      pushHeading(0, headInline.text.replace(/[:：]\s*$/, ''), true);
-      const rest = collectInline(n.content?.slice(1), { text: '', textNoCode: '' });
+      const head = flush(collectInline([first], inline()));
+      // A colon inside a code span is part of the code, so the Markdown keeps it.
+      pushHeading(0, head.text.replace(/[:：]\s*$/, ''), head.md.replace(/[:：]\s*$/, ''), true);
+      const rest = collectInline(n.content?.slice(1), inline());
       pushLine('paragraph', rest);
       return;
     }
-    pushLine('paragraph', collectInline(n.content, { text: '', textNoCode: '' }));
+    pushLine('paragraph', collectInline(n.content, inline()));
   };
 
   const block = (n: AdfNode) => {
@@ -134,7 +176,8 @@ export function extractAdf(doc: AdfNode | null | undefined): AdfExtract {
     switch (n.type) {
       case 'heading': {
         const level = typeof n.attrs?.level === 'number' ? n.attrs.level : 1;
-        pushHeading(level, collectInline(n.content, { text: '', textNoCode: '' }).text, false);
+        const head = flush(collectInline(n.content, inline()));
+        pushHeading(level, head.text, head.md, false);
         return;
       }
       case 'paragraph':
@@ -142,7 +185,7 @@ export function extractAdf(doc: AdfNode | null | undefined): AdfExtract {
         return;
       case 'listItem': {
         // Item text = its non-list children; nested lists become their own items.
-        const acc: Inline = { text: '', textNoCode: '' };
+        const acc = inline();
         const nested: AdfNode[] = [];
         for (const c of n.content ?? []) {
           if (LIST_TYPES.has(c.type)) nested.push(c);
@@ -150,10 +193,14 @@ export function extractAdf(doc: AdfNode | null | undefined): AdfExtract {
             if (acc.text) {
               acc.text += ' ';
               acc.textNoCode += ' ';
+              flush(acc).md += ' ';
             }
             if (c.type === 'codeBlock') {
+              // A code block in a list item stays plain text in the Markdown too.
               out.hasCode = true;
-              acc.text += take(textOf(c));
+              const code = take(textOf(c));
+              acc.text += code;
+              flush(acc).md += code;
             } else collectInline(c.type === 'paragraph' ? c.content : [c], acc);
           }
         }
@@ -163,7 +210,7 @@ export function extractAdf(doc: AdfNode | null | undefined): AdfExtract {
       }
       case 'taskItem':
       case 'decisionItem': {
-        const acc: Inline = { text: '', textNoCode: '' };
+        const acc = inline();
         const nested: AdfNode[] = [];
         for (const c of n.content ?? []) {
           if (LIST_TYPES.has(c.type)) nested.push(c);

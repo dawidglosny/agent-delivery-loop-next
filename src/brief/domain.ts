@@ -102,21 +102,25 @@ function reportSection(key: string, lane: Lane | null): string[] {
   ];
 }
 
-/** The description as Markdown-like plain text, keeping headings and lists. */
+/**
+ * The description as Markdown-like text, keeping headings, lists and inline code
+ * (as code spans). Code blocks stay indented plain text.
+ */
 export function descriptionText(x: AdfExtract | null): string {
   if (!x) return '';
   const out = x.lines.map((l) => {
+    const md = l.markdown ?? l.text;
     switch (l.kind) {
       case 'heading':
-        return `\n### ${l.text}`;
+        return `\n### ${md}`;
       case 'listItem':
-        return `- ${l.text}`;
+        return `- ${md}`;
       case 'taskItem':
-        return `- [ ] ${l.text}`;
+        return `- [ ] ${md}`;
       case 'code':
         return `    ${l.text}`;
       default:
-        return l.text;
+        return md;
     }
   });
   const text = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();

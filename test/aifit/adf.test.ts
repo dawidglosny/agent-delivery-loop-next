@@ -5,7 +5,7 @@
 // Cases marked "PINNED" look odd; they record today's behaviour on purpose and
 // are listed in the KAN-22 report. Do not "fix" them here.
 import { describe, expect, it } from 'vitest';
-import { extractAdf, MAX_DESCRIPTION_CHARS, plainText, plainTextNoCode, type AdfExtract } from '../../src/aifit/engine/adf';
+import { codeSpan, extractAdf, MAX_DESCRIPTION_CHARS, plainText, plainTextNoCode, type AdfExtract } from '../../src/aifit/engine/adf';
 import type { AdfNode } from '../../src/aifit/engine/types';
 import * as F from './fixtures';
 
@@ -462,5 +462,124 @@ describe('extractAdf: truncation', () => {
     const x = extractAdf(F.doc(bullets(listItem(F.p('a'.repeat(N - 2)), F.code('xyz')))));
     expect(x.truncated).toBe(true);
     expect(x.lines[0]?.text).toMatch(/ xy$/);
+  });
+});
+
+describe('codeSpan (CommonMark)', () => {
+  it('wraps code in one backtick and skips empty code', () => {
+    expect(codeSpan('Status: none')).toBe('`Status: none`');
+    expect(codeSpan('')).toBe('');
+  });
+
+  it('uses a fence one longer than the longest backtick run inside', () => {
+    expect(codeSpan('a`b')).toBe('``a`b``');
+    expect(codeSpan('a``b`c')).toBe('```a``b`c```');
+  });
+
+  it('pads code that starts or ends with a backtick', () => {
+    expect(codeSpan('`x')).toBe('`` `x ``');
+    expect(codeSpan('x`')).toBe('`` x` ``');
+    expect(codeSpan('``')).toBe('``` `` ```');
+  });
+
+  it('pads code that starts and ends with a space, unless it is only spaces', () => {
+    expect(codeSpan(' x ')).toBe('`  x  `');
+    expect(codeSpan(' x')).toBe('` x`');
+    expect(codeSpan('  ')).toBe('`  `');
+  });
+});
+
+describe('extractAdf: markdown (KAN-21)', () => {
+  const N = MAX_DESCRIPTION_CHARS;
+  const hasMarkdown = (x: AdfExtract) => x.lines.map((l) => 'markdown' in l);
+
+  it('leaves markdown out of every line without inline code', () => {
+    const x = extractAdf(
+      F.doc(
+        F.h('Scope'),
+        strong('Out of scope:', ' social login'),
+        F.p('Plain ', node({ type: 'mention', attrs: { text: '@Ana' } }), node({ type: 'hardBreak' }), 'next'),
+        bullets(listItem(F.p('one'), F.p('two'))),
+        F.tasks('task'),
+        F.code('retry(fn)'),
+      ),
+    );
+    expect(hasMarkdown(x)).toEqual(x.lines.map(() => false));
+  });
+
+  it('adds markdown with code spans and keeps text and textNoCode as before', () => {
+    const x = extractAdf(F.doc(F.p('Set ', F.t('Status: none', 'code'), ' first')));
+    expect(x.lines[0]?.text).toBe('Set Status: none first');
+    expect(x.lines[0]?.textNoCode).toBe('Set  first');
+    expect(x.lines[0]?.markdown).toBe('Set `Status: none` first');
+  });
+
+  it('writes adjacent code nodes as one span, and two spans apart', () => {
+    const x = extractAdf(
+      F.doc(
+        F.p(node({ type: 'text', text: 'a', marks: [mark('code'), mark('em')] }), F.t('b', 'code')),
+        F.p(F.t('x', 'code'), ' and ', F.t('y', 'code')),
+      ),
+    );
+    expect(x.lines.map((l) => l.markdown)).toEqual(['`ab`', '`x` and `y`']);
+    expect(x.lines.map((l) => l.text)).toEqual(['ab', 'x and y']);
+  });
+
+  it('closes a span before a hard break, a label and an unknown inline node', () => {
+    const x = extractAdf(
+      F.doc(
+        F.p(F.t('a', 'code'), node({ type: 'hardBreak' }), F.t('b', 'code')),
+        F.p(F.t('cmd', 'code'), node({ type: 'mention', attrs: { text: '@Ana' } })),
+        F.p('Run ', node({ type: 'inlineFuture', content: [F.t('npm', 'code'), F.t(' now')] })),
+      ),
+    );
+    expect(x.lines.map((l) => l.markdown)).toEqual(['`a`\n`b`', '`cmd`@Ana', 'Run `npm` now']);
+  });
+
+  it('adds markdown to headings with code and keeps the heading text', () => {
+    const x = extractAdf(F.doc(node({ type: 'heading', attrs: { level: 3 }, content: [F.t('Flag '), F.t('beta', 'code')] })));
+    expect(x.headings.map((h) => h.text)).toEqual(['Flag beta']);
+    expect(x.lines[0]?.text).toBe('Flag beta');
+    expect(x.lines[0]?.markdown).toBe('Flag `beta`');
+  });
+
+  it('keeps a colon inside a code lead-in, and adds markdown to the rest of the paragraph', () => {
+    const x = extractAdf(
+      F.doc(
+        F.p(node({ type: 'text', text: 'flag:', marks: [mark('strong'), mark('code')] }), ' on'),
+        strong('Run:', ' ', F.t('npm test', 'code')),
+      ),
+    );
+    expect(x.lines.map((l) => [l.kind, l.text, l.markdown])).toEqual([
+      ['heading', 'flag', '`flag:`'],
+      ['paragraph', 'on', undefined],
+      ['heading', 'Run', undefined],
+      ['paragraph', 'npm test', '`npm test`'],
+    ]);
+  });
+
+  it('adds markdown to list and task items; a code block in a list item stays plain', () => {
+    const x = extractAdf(
+      F.doc(
+        bullets(listItem(F.p(F.t('cmd', 'code')), F.p('then'), F.code('make'))),
+        node({ type: 'taskList', content: [node({ type: 'taskItem', content: [F.t('Run '), F.t('npm test', 'code')] })] }),
+      ),
+    );
+    expect(x.lines.map((l) => [l.kind, l.text, l.textNoCode, l.markdown])).toEqual([
+      ['listItem', 'cmd then make', 'then', '`cmd` then make'],
+      ['taskItem', 'Run npm test', 'Run', 'Run `npm test`'],
+    ]);
+  });
+
+  it('never adds markdown to a code block line', () => {
+    const x = extractAdf(F.doc(F.code('`tick`')));
+    expect(hasMarkdown(x)).toEqual([false]);
+  });
+
+  it('wraps code cut by the limit, and writes no span for code past it', () => {
+    const cut = extractAdf(F.doc(F.p('a'.repeat(N - 2), F.t('xyz', 'code'))));
+    expect(cut.lines[0]?.markdown).toBe(`${'a'.repeat(N - 2)}\`xy\``);
+    const past = extractAdf(F.doc(F.p('a'.repeat(N), F.t('xyz', 'code'))));
+    expect(hasMarkdown(past)).toEqual([false]);
   });
 });
