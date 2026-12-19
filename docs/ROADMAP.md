@@ -36,9 +36,12 @@ Today "agent" is a single option. Real teams split work by risk and specialty, w
 ### What we learned in Next and Then
 
 - **Rovo is untested live.** The Rovo agent actions and MCP tools build and pass unit tests, but the test site has no Rovo. A live check comes before any pull-based tools build on them.
-- **Calibration and analytics need delivered work.** Lane evidence ranks lanes only with at least 5 deliveries each, and the test project has none landed yet. AI-Fit calibration and team analytics wait for real delivered items, not more code.
+- **Calibration and analytics need delivered work.** Lane evidence ranks lanes only with at least 5 deliveries each, and the test project has only two landed so far (KAN-13, KAN-14). AI-Fit calibration and team analytics wait for real delivered items, not more code.
 - **delegate-skills bridge: step 1 done.** A person can paste a delegate-relay `result.json` into the run form (30e113b, 298d299). Mapping lanes to delegate implementers, and any automatic relay, is deferred.
 - **Rate-limit marks** are small Forge storage keys with a hashed account ID. They now expire after one hour (Forge KVS TTL), so they do not grow without bound.
+- **The first full delivery loop: KAN-13.** It went through every step on the test site: AI-Fit 87, a Task Poker decision, dispatch, an agent run, pull request #1 merged as fedb7cd, the run recorded, then Done. It landed without a review, by the team's choice. Its change makes Task Poker explain a missing AI-Fit score: the work item is empty, not scored yet, or the app could not tell.
+- **Done is not "waiting".** The first Landed card also showed *Awaiting review*, which contradicted its "Done … without review" reason. A Landed card done without a review sign-off is now tagged *Not reviewed* (c063495).
+- **The first UI-lane delivery: KAN-14.** The AI-Fit panel now tells Task Poker on the same work item that it has scored, so the score shows without a page reload (504b507).
 
 ## Principles we keep
 
