@@ -36,7 +36,7 @@ Today "agent" is a single option. Real teams split work by risk and specialty, w
 ### What we learned in Next and Then
 
 - **Rovo is untested live.** The Rovo agent actions and MCP tools build and pass unit tests, but the test site has no Rovo. A live check comes before any pull-based tools build on them.
-- **Calibration and analytics need delivered work.** Lane evidence ranks lanes only with at least 5 deliveries each, and the test project has four landed so far (KAN-13, KAN-14, KAN-15, KAN-16): one to two per lane, still far from 5 per lane. AI-Fit calibration and team analytics wait for real delivered items, not more code.
+- **Calibration and analytics need delivered work.** Lane evidence ranks lanes only with at least 5 deliveries each, and the test project has five landed so far (KAN-13 to KAN-17): one or two per lane, and every lane now has at least one. That is still far from 5 per lane. AI-Fit calibration and team analytics wait for real delivered items, not more code.
 - **delegate-skills bridge: step 1 done.** A person can paste a delegate-relay `result.json` into the run form (30e113b, 298d299). Mapping lanes to delegate implementers, and any automatic relay, is deferred.
 - **Rate-limit marks** are small Forge storage keys with a hashed account ID. They now expire after one hour (Forge KVS TTL), so they do not grow without bound.
 - **The first full delivery loop: KAN-13.** It went through every step on the test site: AI-Fit 87, a Task Poker decision, dispatch, an agent run, pull request #1 merged as fedb7cd, the run recorded, then Done. It landed without a review, by the team's choice. Its change makes Task Poker explain a missing AI-Fit score: the work item is empty, not scored yet, or the app could not tell.
@@ -44,7 +44,8 @@ Today "agent" is a single option. Real teams split work by risk and specialty, w
 - **The first UI-lane delivery: KAN-14.** The AI-Fit panel now tells Task Poker on the same work item that it has scored, so the score shows without a page reload (504b507).
 - **The first Docs-lane delivery: KAN-15.** It recorded the first full loop in this roadmap (1cbf03b).
 - **Two false signals fixed: KAN-16.** A bare word in a risk dictionary flagged a board item as risky, and file paths named under "Out of scope" counted as files the item changes. Both are fixed (8d44d98). Saved settings keep every dictionary, so a saved list that equals the old default now reads as the new default. The fix works on sites that already saved settings.
-- **Review sign-off is untested live.** All four Landed items are tagged *Not reviewed*. The test site has one person, and the app does not let the person who recorded a run review it. Testing the sign-off needs a second account on the test site.
+- **The first Tests-lane delivery: KAN-17.** It pins how AI-Fit matches dictionary terms with direct tests (6887460). It also found that a term made only of punctuation ("???") is not matched right after a word.
+- **Review sign-off is untested live.** All five Landed items are tagged *Not reviewed*. The test site has one person, and the app does not let the person who recorded a run review it. Testing the sign-off needs a second account on the test site.
 
 ## Principles we keep
 
