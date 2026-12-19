@@ -57,6 +57,8 @@ const flush = (acc: Inline): Inline => {
 };
 
 const URL_IN_TEXT = /https?:\/\/[^\s<>"')\]]+/g;
+/** Sentence punctuation after a URL written in text ("see https://a.io/doc."), not part of it. */
+const URL_TRAILING_PUNCTUATION = /[.,;:!?]+$/;
 const PSEUDO_HEADING_MAX = 60;
 
 /** Containers whose children are walked as blocks. */
@@ -99,7 +101,7 @@ export function extractAdf(doc: AdfNode | null | undefined): AdfExtract {
           const t = take(n.text ?? '');
           const isCode = (n.marks ?? []).some((m) => m.type === 'code');
           for (const m of n.marks ?? []) if (m.type === 'link') addLink(m.attrs?.href);
-          for (const u of t.match(URL_IN_TEXT) ?? []) addLink(u);
+          for (const u of t.match(URL_IN_TEXT) ?? []) addLink(u.replace(URL_TRAILING_PUNCTUATION, ''));
           if (isCode) out.hasCode = true;
           acc.text += t;
           if (isCode) acc.code += t;
@@ -210,11 +212,24 @@ export function extractAdf(doc: AdfNode | null | undefined): AdfExtract {
       }
       case 'taskItem':
       case 'decisionItem': {
+        // Children are usually inline nodes; a paragraph child is separated by
+        // one space from what comes before and after it, as in a list item.
         const acc = inline();
         const nested: AdfNode[] = [];
+        let afterParagraph = false;
         for (const c of n.content ?? []) {
-          if (LIST_TYPES.has(c.type)) nested.push(c);
-          else collectInline(c.type === 'paragraph' ? c.content : [c], acc);
+          if (LIST_TYPES.has(c.type)) {
+            nested.push(c);
+            continue;
+          }
+          const isParagraph = c.type === 'paragraph';
+          if (acc.text && (isParagraph || afterParagraph)) {
+            acc.text += ' ';
+            acc.textNoCode += ' ';
+            flush(acc).md += ' ';
+          }
+          afterParagraph = isParagraph;
+          collectInline(isParagraph ? c.content : [c], acc);
         }
         pushLine(n.type === 'taskItem' ? 'taskItem' : 'listItem', acc);
         nested.forEach(block);
@@ -223,6 +238,8 @@ export function extractAdf(doc: AdfNode | null | undefined): AdfExtract {
       case 'codeBlock': {
         out.hasCode = true;
         const t = take(textOf(n));
+        // Past the length limit a code block adds no line (hasCode stays set).
+        if (!t && budget <= 0) return;
         out.lines.push({ kind: 'code', text: t.trim(), textNoCode: '', headingIndex: out.headings.length - 1 });
         return;
       }

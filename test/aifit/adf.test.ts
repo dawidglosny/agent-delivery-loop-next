@@ -131,11 +131,26 @@ describe('extractAdf: links', () => {
     expect(x.links).toEqual(['https://a.io', 'https://a.io']);
   });
 
-  it('keeps sentence punctuation at the end of a plain-text URL', () => {
-    // PINNED: the URL pattern stops at spaces, quotes and brackets only, so a
-    // trailing full stop or comma becomes part of the link.
-    const x = extractAdf(F.doc(F.p('Read https://a.io/doc. Then https://b.io/x, done')));
-    expect(x.links).toEqual(['https://a.io/doc.', 'https://b.io/x,']);
+  it('drops sentence punctuation from the end of a plain-text URL (KAN-23)', () => {
+    const x = extractAdf(
+      F.doc(
+        F.p('Read https://a.io/doc. Then https://b.io/x, done; see https://c.io/a; https://d.io/b: and https://e.io/c!'),
+        F.p('Really https://f.io/d? Twice https://g.io/x.,'),
+      ),
+    );
+    expect(x.links).toEqual(['https://a.io/doc', 'https://b.io/x', 'https://c.io/a', 'https://d.io/b', 'https://e.io/c', 'https://f.io/d', 'https://g.io/x']);
+  });
+
+  it('drops punctuation after a query, and only at the very end', () => {
+    const x = extractAdf(F.doc(F.p('See https://a.io/doc?x=1. and https://a.io/v1.2/x and https://a.io/dir/ and https://a.io/page')));
+    expect(x.links).toEqual(['https://a.io/doc?x=1', 'https://a.io/v1.2/x', 'https://a.io/dir/', 'https://a.io/page']);
+  });
+
+  it('keeps link marks and cards as written, even with a trailing full stop', () => {
+    const x = extractAdf(
+      F.doc(F.p(F.link('spec', 'https://a.io/spec.'), F.card('https://b.io/card.')), node({ type: 'blockCard', attrs: { url: 'https://c.io/x.' } })),
+    );
+    expect(x.links).toEqual(['https://a.io/spec.', 'https://b.io/card.', 'https://c.io/x.']);
   });
 
   it('stops a plain-text URL at a closing bracket or quote', () => {
@@ -332,16 +347,33 @@ describe('extractAdf: lists', () => {
     ]);
   });
 
-  it('joins two paragraphs of a task or decision item without a space', () => {
-    // PINNED: unlike listItem, taskItem and decisionItem add no separator between
-    // their block children, so the words run together.
+  it('joins two paragraphs of a task or decision item with one space (KAN-23)', () => {
     const x = extractAdf(
       F.doc(
         node({ type: 'taskList', content: [node({ type: 'taskItem', content: [F.p('first'), F.p('second')] })] }),
         node({ type: 'decisionList', content: [node({ type: 'decisionItem', content: [F.p('one'), F.p('two')] })] }),
       ),
     );
-    expect(x.lines.map((l) => l.text)).toEqual(['firstsecond', 'onetwo']);
+    expect(x.lines.map((l) => l.text)).toEqual(['first second', 'one two']);
+  });
+
+  it('keeps one space and an intact code span when the second paragraph starts with code', () => {
+    const x = extractAdf(
+      F.doc(node({ type: 'taskList', content: [node({ type: 'taskItem', content: [F.p('Run'), F.p(F.t('npm test', 'code'), ' first')] })] })),
+    );
+    expect(x.lines.map((l) => [l.text, l.textNoCode, l.markdown])).toEqual([['Run npm test first', 'Run  first', 'Run `npm test` first']]);
+  });
+
+  it('separates an inline node after a paragraph, but not inline nodes from each other', () => {
+    const x = extractAdf(
+      F.doc(
+        node({
+          type: 'taskList',
+          content: [node({ type: 'taskItem', content: [F.p('Check'), F.t('the '), F.t('gate', 'code'), F.p('again')] })],
+        }),
+      ),
+    );
+    expect(x.lines.map((l) => [l.text, l.markdown])).toEqual([['Check the gate again', 'Check the `gate` again']]);
   });
 
   it('skips an empty task item', () => {
@@ -431,14 +463,20 @@ describe('extractAdf: truncation', () => {
     expect(x.lines[0]?.textNoCode).toHaveLength(N - 2);
   });
 
-  it('keeps empty code lines for code blocks after the limit', () => {
-    // PINNED: a code block past the limit still pushes a code line, with empty
-    // text, because code lines are kept even when empty.
+  it('adds no line for code blocks past the limit, and keeps hasCode (KAN-23)', () => {
     const x = extractAdf(F.doc(F.p('a'.repeat(N)), F.code('lost'), F.code('lost too')));
     expect(x.truncated).toBe(true);
-    expect(fields(x).slice(1)).toEqual([
-      { kind: 'code', text: '', textNoCode: '', headingIndex: -1 },
-      { kind: 'code', text: '', textNoCode: '', headingIndex: -1 },
+    expect(x.hasCode).toBe(true);
+    expect(x.lines.map((l) => l.kind)).toEqual(['paragraph']);
+  });
+
+  it('keeps a code block cut by the limit, and an empty code block before it', () => {
+    const x = extractAdf(F.doc(node({ type: 'codeBlock' }), F.p('a'.repeat(N - 2)), F.code('xyz')));
+    expect(x.truncated).toBe(true);
+    expect(x.lines.map((l) => [l.kind, l.text.length])).toEqual([
+      ['code', 0],
+      ['paragraph', N - 2],
+      ['code', 2],
     ]);
   });
 
