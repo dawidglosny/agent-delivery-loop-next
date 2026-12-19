@@ -141,7 +141,7 @@ modules:
 
   action:
     - key: get-readiness
-      name: Get AI-Fit readiness
+      name: Get AI-Fit readiness (Next)
       function: rovo-get-readiness
       actionVerb: GET
       description: Returns the AI-Fit readiness score, band, criteria and fixable gaps
@@ -153,7 +153,7 @@ modules:
           required: true
           description: The Jira work item key, for example TP-14
     - key: get-delegation
-      name: Get delegation decision
+      name: Get delegation decision (Next)
       function: rovo-get-delegation
       actionVerb: GET
       description: Returns the team's delegation decision for one Jira work item
@@ -165,7 +165,7 @@ modules:
           required: true
           description: The Jira work item key, for example TP-14
     - key: get-agent-brief
-      name: Get agent brief
+      name: Get agent brief (Next)
       function: rovo-get-agent-brief
       actionVerb: GET
       description: Returns the agent brief for a work item the team delegated in Task
@@ -179,7 +179,7 @@ modules:
           required: true
           description: The Jira work item key, for example TP-14
     - key: list-delegation-candidates
-      name: List delegation candidates
+      name: List delegation candidates (Next)
       function: rovo-list-candidates
       actionVerb: GET
       description: Lists up to 50 open work items of a project with their AI-Fit
