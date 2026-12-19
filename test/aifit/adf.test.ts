@@ -170,6 +170,28 @@ describe('extractAdf: links', () => {
   });
 });
 
+describe('extractAdf: URLs in inline code (KAN-25)', () => {
+  it('does not collect a URL written only as inline code', () => {
+    const x = extractAdf(F.doc(F.p('call ', F.t('https://a.io/doc', 'code'), ' to fetch it')));
+    expect(x.links).toEqual([]);
+  });
+
+  it('keeps the href of a link mark on inline code, as written', () => {
+    const x = extractAdf(F.doc(F.p(node({ type: 'text', text: 'https://a.io/doc.', marks: [mark('code'), mark('link', { href: 'https://b.io/spec.' })] }))));
+    expect(x.links).toEqual(['https://b.io/spec.']);
+  });
+
+  it('collects only the plain URL when a paragraph has one plain and one in code', () => {
+    const x = extractAdf(F.doc(F.p('see https://a.io/spec. Example: ', F.t('https://example.com/x', 'code'))));
+    expect(x.links).toEqual(['https://a.io/spec']);
+  });
+
+  it('adds no link from a code block', () => {
+    const x = extractAdf(F.doc(F.code('fetch("https://a.io/api")')));
+    expect(x.links).toEqual([]);
+  });
+});
+
 describe('extractAdf: headings and pseudo-headings', () => {
   it('records a heading with its level and points later lines at it', () => {
     const x = extractAdf(F.doc(F.p('intro'), F.h('Acceptance criteria', 2), F.p('body')));

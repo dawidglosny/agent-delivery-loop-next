@@ -101,7 +101,8 @@ export function extractAdf(doc: AdfNode | null | undefined): AdfExtract {
           const t = take(n.text ?? '');
           const isCode = (n.marks ?? []).some((m) => m.type === 'code');
           for (const m of n.marks ?? []) if (m.type === 'link') addLink(m.attrs?.href);
-          for (const u of t.match(URL_IN_TEXT) ?? []) addLink(u.replace(URL_TRAILING_PUNCTUATION, ''));
+          // A URL written as inline code is an example, not a reference: only plain text counts.
+          if (!isCode) for (const u of t.match(URL_IN_TEXT) ?? []) addLink(u.replace(URL_TRAILING_PUNCTUATION, ''));
           if (isCode) out.hasCode = true;
           acc.text += t;
           if (isCode) acc.code += t;
