@@ -204,6 +204,27 @@ describe('stateOf: columns and precedence', () => {
     expect(card({ ...base, runs: 'garbled', decision: decision({ reviewer: 'agent' }) }).column).toBe('landed');
   });
 
+  it('Landed without review says Not reviewed, never Awaiting review; verdict tags stay', () => {
+    const base = { done: true, outcome: outcome() };
+    const labels = (c: ReturnType<typeof card>) => c.tags.map((t) => t.label);
+    const unreviewed = card({ ...base, runs: runs(run('r1')) });
+    expect(unreviewed).toMatchObject({ column: 'landed', reason: 'Done on 2026-12-15 without review.' });
+    expect(labels(unreviewed)).not.toContain('Awaiting review');
+    expect(unreviewed.tags.find((t) => t.label === 'Not reviewed')).toMatchObject({
+      appearance: 'default',
+      tooltip: 'Done without a review sign-off on the latest run.',
+    });
+    expect(labels(card({ ...base, runs: runs(run('r1')), reviews: reviews(review()) }))).toContain('Approved');
+    const cr = card({ ...base, runs: runs(run('r1')), reviews: reviews(review({ verdict: 'changes-requested', note: 'x' })) });
+    expect(labels(cr)).toContain('Changes requested');
+    expect(labels(cr)).not.toContain('Not reviewed');
+    // An open item with a completed run is still awaiting review.
+    const open = card({ runs: runs(run('r1')) });
+    expect(open.column).toBe('review');
+    expect(labels(open)).toContain('Awaiting review');
+    expect(labels(open)).not.toContain('Not reviewed');
+  });
+
   it('tags a risky item in an autonomous lane', () => {
     const readiness = { score: 85, band: 'agent', bandCapped: true, criteria: [{ id: 'risk', domains: ['payments'] }] } as never;
     const c = card({ readiness });
