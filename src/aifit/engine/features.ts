@@ -1,4 +1,5 @@
 import { extractAdf, plainTextNoCode, type AdfExtract } from './adf';
+import { openQuestionTerms } from './open-questions';
 import { containsAny, countMatches, isDesignUrl, matchedTerms, normalize, wordCount } from './text';
 import type { IssueInputs, RiskDomain, Settings } from './types';
 
@@ -22,6 +23,8 @@ export type Features = {
   // C4
   blockedBy: string[];
   openQuestions: boolean;
+  /** The open-question terms that count (KAN-20), shown in the C4 reason. */
+  openQuestionTerms: string[];
   // C5
   riskDomains: RiskDomain[];
   truncated: boolean;
@@ -146,7 +149,8 @@ export function extractFeatures(inputs: IssueInputs, settings: Settings): Featur
     )
     .map((l) => l.otherKey)
     .sort();
-  const openQuestions = containsAny(allNoCode, d.openQuestion);
+  const openQuestionHits = openQuestionTerms(inputs.summary, x, d.openQuestion);
+  const openQuestions = openQuestionHits.length > 0;
 
   // ---------- C5 risk
   const riskDomains = RISK_DICTS.filter(
@@ -167,6 +171,7 @@ export function extractFeatures(inputs: IssueInputs, settings: Settings): Featur
     designLink,
     blockedBy,
     openQuestions,
+    openQuestionTerms: openQuestionHits,
     riskDomains,
     truncated: x.truncated,
   };

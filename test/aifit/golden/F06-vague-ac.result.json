@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "rubricVersion": 1003,
+  "rubricVersion": 1004,
   "score": 63,
   "band": "hybrid",
   "bandCapped": false,
@@ -77,7 +77,12 @@
     {
       "id": "C4.2",
       "missing": 5,
-      "action": null
+      "action": null,
+      "params": {
+        "terms": [
+          "tbd"
+        ]
+      }
     },
     {
       "id": "C1.3",
