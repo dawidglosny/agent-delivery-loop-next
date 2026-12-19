@@ -12,6 +12,7 @@ A Forge app for Jira Cloud that helps a software team decide **which work items 
    - model tier, token budget and iteration limit;
    - **who reviews**.
    Reveal shows the distribution, the AI-Fit suggestion and each lane's track record (*4 delivered, 0% rework*; lanes with fewer than 5 deliveries are not compared). None of it is ever the decision. Then the facilitator finalizes.
+   When the work item has no AI-Fit score, Task Poker says why: it is empty, it has not been scored yet, or the app could not tell. A missing score still fails closed. When the AI-Fit panel scores the item, the score appears in Task Poker without a page reload.
    - **Lane guard (a block):** a work item that touches a sensitive domain, is risk-capped or is unscored cannot go to an autonomous lane without a human reviewer.
    - **Warnings, never a block:**
      - a risky item in an autonomous lane;
@@ -28,7 +29,7 @@ A Forge app for Jira Cloud that helps a software team decide **which work items 
 6. **Review sign-off.** Another person with edit permission (never the one who recorded the run) can *Approve* or *Request changes* on the latest completed run. A newer run or a re-decide makes the verdict out of date. A verdict never changes the work item's status.
 7. **The board** (project → *Delegation board (Next)*).
    - *Work items* groups open items into *Ready for an agent*, *Quick wins*, *Keep human*, *Needs refinement* and *Not scored yet*, with score, gaps, the decision, the last run and its review.
-   - *Agent work* shows decided agent and hybrid work as a read-only state machine by lane: *Ready for agent → Dispatched → In review → Landed / Rework*, plus *Needs attention*. Each card says why it is there.
+   - *Agent work* shows decided agent and hybrid work as a read-only state machine by lane: *Ready for agent → Dispatched → In review → Landed / Rework*, plus *Needs attention*. Each card says why it is there. A Landed card that was done without a review sign-off is tagged *Not reviewed*.
 8. **Outcomes.** Delivery is tracked per work item from Jira status changes. *Delivery outcomes* on the board show first-time-right rates by option, AI-Fit band and lane. Rework is a reopen after Done, or changes requested in review, counted once per item.
 
 **Settings** (Jira settings → Apps → *AI-Fit settings (Next)*, Jira admins) include:
@@ -97,7 +98,7 @@ Expected bands for the demo items (default settings: Agent-ready ≥ 80, Ready w
 - **Record run result**: paste a *Report back* text or a delegate-relay `result.json`, check the fields and save. The run shows under *Agent run*.
 - A second person with edit permission can **Approve** or **Request changes**. The person who recorded the run cannot review it.
 
-**5. Agent work.** On the board, open the **Agent work** tab: the item moves *Ready → Dispatched → In review* as you go. Hover a tag (*Risky*, *Lane fit?*, *Lane blocked*, *Outside lane*) for its reason.
+**5. Agent work.** On the board, open the **Agent work** tab: the item moves *Ready → Dispatched → In review* as you go. Hover a tag (*Risky*, *Lane fit?*, *Lane blocked*, *Outside lane*, *Not reviewed*) for its reason.
 
 **6. JQL.** Try the examples above in *Filters → Advanced search*.
 
