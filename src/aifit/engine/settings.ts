@@ -10,8 +10,10 @@ import type { CriterionId, DictionaryKey, Settings } from './types';
  * 4 (KAN-20): an open-question label or heading that only says there are none does not count.
  * 5 (KAN-23): URLs in text drop trailing sentence punctuation; paragraphs of a task or
  * decision item are joined with a space; code blocks past the length limit add no line.
+ * 6 (KAN-24): the ui dictionary no longer has the bare word "form" (it also means shape or
+ * version); phrases that only mean an input page replace it.
  */
-export const RUBRIC_CODE_VERSION = 5;
+export const RUBRIC_CODE_VERSION = 6;
 
 export const effectiveRubricVersion = (settings: Settings): number =>
   settings.rubricVersion * 1000 + RUBRIC_CODE_VERSION;
@@ -20,7 +22,30 @@ export const DEFAULT_DICTIONARIES: Record<DictionaryKey, string[]> = {
   acHeading: ['acceptance criteria', 'ac', 'definition of done', 'dod', 'kryteria akceptacji'],
   vague: ['tbd', 'etc', 'as needed', 'user-friendly', 'fast', 'properly', 'nice', 'do ustalenia', 'itp', 'szybko', 'intuicyjnie'],
   scope: ['out of scope', 'non-goals', 'not in scope', 'poza zakresem', 'nie obejmuje'],
-  ui: ['ui', 'frontend', 'ux', 'design', 'screen', 'form', 'mobile', 'web'],
+  // No bare "form": "in their exact form" is not interface work (KAN-24). Plurals
+  // ("web forms", "form fields") match through the plural rule (KAN-19).
+  ui: [
+    'ui',
+    'frontend',
+    'ux',
+    'design',
+    'screen',
+    'mobile',
+    'web',
+    'web form',
+    'input form',
+    'form field',
+    'form component',
+    'form validation',
+    'sign-up form',
+    'signup form',
+    'registration form',
+    'login form',
+    'contact form',
+    'feedback form',
+    'search form',
+    'settings form',
+  ],
   openQuestion: ['tbd', 'todo', '???', 'to be decided', 'open question', 'do ustalenia', 'do potwierdzenia'],
   auth: ['auth', 'authentication', 'login', 'sign-in', 'sign-up', 'password', 'sso', 'oauth', 'jwt', 'logowanie', 'hasło'],
   // Matching is whole-word or whole-phrase: a bare "card" flagged "Landed card" (KAN-16), and
@@ -122,19 +147,29 @@ export function nextSettings(current: Settings, draft: Settings): Settings {
 
 /** Old shapes still read: missing fields take defaults, lanes are coerced (see readLanes). */
 /**
- * The default payments list before KAN-16. Saving settings stores every dictionary, so
- * sites that saved settings carry this list. When it is exactly this list (same terms,
- * same order) an admin never changed it, and it reads as the current default. Any
- * other list is the admin's and is kept as is. Nothing is rewritten in storage.
+ * Earlier default lists. Saving settings stores every dictionary, so sites that saved
+ * settings carry them. When a saved list is exactly an old default (same terms, same
+ * order) an admin never changed it, and it reads as the current default. Any other
+ * list is the admin's and is kept as is. Nothing is rewritten in storage.
  */
+/** The default payments list before KAN-16 (it had the bare word "card"). */
 export const LEGACY_PAYMENTS_V1: readonly string[] = ['payment', 'billing', 'invoice', 'card', 'checkout', 'refund', 'płatność', 'faktura'];
+/** The default ui list before KAN-24 (it had the bare word "form"). */
+export const LEGACY_UI_V1: readonly string[] = ['ui', 'frontend', 'ux', 'design', 'screen', 'form', 'mobile', 'web'];
+
+const LEGACY_DEFAULTS: ReadonlyArray<readonly [DictionaryKey, readonly string[]]> = [
+  ['payments', LEGACY_PAYMENTS_V1],
+  ['ui', LEGACY_UI_V1],
+];
 
 const sameTerms = (a: unknown, b: readonly string[]) =>
   Array.isArray(a) && a.length === b.length && a.every((t, i) => t === b[i]);
 
 function readDictionaries(saved: Partial<Settings['dictionaries']> | undefined): Settings['dictionaries'] {
   const merged = { ...DEFAULT_SETTINGS.dictionaries, ...saved };
-  if (sameTerms(saved?.payments, LEGACY_PAYMENTS_V1)) merged.payments = DEFAULT_SETTINGS.dictionaries.payments;
+  for (const [key, legacy] of LEGACY_DEFAULTS) {
+    if (sameTerms(saved?.[key], legacy)) merged[key] = DEFAULT_SETTINGS.dictionaries[key];
+  }
   return merged;
 }
 
