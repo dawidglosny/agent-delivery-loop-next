@@ -23,7 +23,7 @@ import {
   User,
   xcss,
 } from '@forge/react';
-import { invoke } from '@forge/bridge';
+import { events, invoke, view as bridgeView } from '@forge/bridge';
 import { IMPLEMENTER_NAME, isAutonomous, MODE_NAME } from '../../aifit/engine/lanes';
 import { isRoutable, laneGuard, laneRiskWarning, toGuardReadiness, type GuardReadiness, type LaneRef } from '../../poker/domain/lanes';
 import { laneFit, type FitReadiness, type LaneFit } from '../../poker/domain/fit';
@@ -41,6 +41,7 @@ import type { LaneEvidenceView, PokerEnvelope } from '../../poker/resolvers';
 import { suggestionFromReadiness } from '../../shared/suggestion';
 import { AgentBrief } from './AgentBrief';
 import { AgentRun } from './AgentRun';
+import { AIFIT_SCORED_EVENT, isScoredFor } from '../scoredEvent';
 
 type Params = {
   option: Option | null;
@@ -445,6 +446,33 @@ export const PokerSession = () => {
   useEffect(() => {
     void call('getSession');
   }, [call]);
+
+  // KAN-14: when the AI-Fit panel stores a new score for this work item, re-read the view
+  // in the background, so the score replaces the missing-score note without a page reload.
+  useEffect(() => {
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    void bridgeView
+      .getContext()
+      .then((c) => {
+        const raw = (c.extension as { issue?: { id?: string | number } } | undefined)?.issue?.id;
+        const issueId = raw === undefined || raw === null ? null : String(raw);
+        if (!active || !issueId) return;
+        return events
+          .on(AIFIT_SCORED_EVENT, async (payload?: unknown) => {
+            if (isScoredFor(payload, issueId)) await poll();
+          })
+          .then((sub) => {
+            if (active) unsubscribe = () => sub.unsubscribe();
+            else sub.unsubscribe();
+          });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [poll]);
 
   const view = res?.ok ? res.data : null;
   const s = view?.session ?? null;

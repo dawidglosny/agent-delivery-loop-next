@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
   Badge,
   Box,
@@ -31,6 +31,7 @@ import {
 import type { Band, CriterionResult, GapAction } from '../aifit/engine/types';
 import { AddCriteriaModal, LinkDesignModal } from './components/AifitModals';
 import type { Envelope, PanelView } from '../aifit/resolvers';
+import { AIFIT_SCORED_EVENT, announceScoredAt, scoredPayload } from './scoredEvent';
 
 type Scored = Extract<PanelView, { state: 'scored' }>;
 
@@ -214,6 +215,25 @@ const App = () => {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [modal, setModal] = useState<ActionKind | null>(null);
+  const issueId = useRef<Promise<string | null> | null>(null);
+  const announced = useRef<string | null>(null);
+
+  /** Tells Task Poker on this work item that a new score was stored (KAN-14); a failure changes nothing here. */
+  const announce = useCallback((r: Envelope<PanelView>) => {
+    const at = announceScoredAt(announced.current, r);
+    if (!at) return;
+    announced.current = at;
+    issueId.current ??= view
+      .getContext()
+      .then((c) => {
+        const id = (c.extension as { issue?: { id?: string | number } } | undefined)?.issue?.id;
+        return id === undefined || id === null ? null : String(id);
+      })
+      .catch(() => null);
+    void issueId.current
+      .then((id) => (id ? events.emit(AIFIT_SCORED_EVENT, scoredPayload(id)) : undefined))
+      .catch(() => undefined);
+  }, []);
 
   const load = useCallback(async (fn: 'aifit.getScore' | 'aifit.rescore') => {
     setBusy(true);
@@ -221,13 +241,16 @@ const App = () => {
     try {
       const r = (await invoke(fn)) as Envelope<PanelView>;
       if (!r.ok && r.error.code === 'RATE_LIMITED') setNotice(r.error.message);
-      else setRes(r);
+      else {
+        setRes(r);
+        announce(r);
+      }
     } catch {
       setRes({ ok: false, error: { code: 'INTERNAL', message: 'Something went wrong. Retry.' } });
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [announce]);
 
   useEffect(() => {
     void load('aifit.getScore');
@@ -277,6 +300,7 @@ const App = () => {
       const r = (await invoke(fn, input)) as Envelope<PanelView>;
       if (!r.ok) return r.error.message;
       setRes(r);
+      announce(r);
       setModal(null);
       // Reload the issue view so the description editor is not stale; editing a
       // stale copy would overwrite the appended criteria.
