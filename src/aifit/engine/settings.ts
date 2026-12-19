@@ -7,8 +7,9 @@ import type { CriterionId, DictionaryKey, Settings } from './types';
  * out-of-scope heading are not read. Stored results re-score lazily (isStale).
  * 3 (KAN-19): terms also match their English plural (-s, -es), and a term made of
  * punctuation ("???") matches right after a word.
+ * 4 (KAN-20): an open-question label or heading that only says there are none does not count.
  */
-export const RUBRIC_CODE_VERSION = 3;
+export const RUBRIC_CODE_VERSION = 4;
 
 export const effectiveRubricVersion = (settings: Settings): number =>
   settings.rubricVersion * 1000 + RUBRIC_CODE_VERSION;

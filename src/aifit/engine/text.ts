@@ -60,6 +60,15 @@ export function matchedTerms(normalizedText: string, terms: readonly string[]): 
 export const containsAny = (normalizedText: string, terms: readonly string[]): boolean =>
   matchedTerms(normalizedText, terms).length > 0;
 
+/**
+ * True when already-normalized text is exactly one term, or its plural (KAN-19 rules).
+ * Used to recognise a label or a heading made of a dictionary term (KAN-20).
+ */
+export function isWholeTerm(normalizedText: string, term: string): boolean {
+  if (!term.trim()) return false;
+  return new RegExp(`^(?:${termRegex(term).source})$`, 'u').test(normalizedText);
+}
+
 /** Words: whitespace-separated tokens that contain a letter or a digit. */
 export function wordCount(text: string): number {
   return text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;

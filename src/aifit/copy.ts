@@ -118,7 +118,11 @@ export function gapCopy(g: Gap): { title: string; description: string } {
     case 'C4.1':
       return { title: `Blocked by ${list(p.keys)}`, description: 'Finish the blocking work first.' };
     case 'C4.2':
-      return { title: 'Open questions in description', description: 'Resolve TBD and TODO items before delegating.' };
+      // Results saved before KAN-20 have no terms: keep the old title for them.
+      return {
+        title: Array.isArray(p.terms) && p.terms.length ? `Open questions in description: ${list(p.terms)}` : 'Open questions in description',
+        description: 'Resolve TBD and TODO items before delegating.',
+      };
     default:
       return { title: g.id, description: '' };
   }

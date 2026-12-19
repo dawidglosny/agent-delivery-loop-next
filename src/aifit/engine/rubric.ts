@@ -90,6 +90,7 @@ export function score(f: Features, settings: Settings, inputHash: string): Score
     'C2.2': { x: f.storyPoints ?? 0, max: settings.maxStoryPoints },
     'C3.1': { n: f.descriptionWords },
     'C4.1': { keys: f.blockedBy },
+    'C4.2': { terms: f.openQuestionTerms },
   };
 
   const criteria: CriterionResult[] = [];
