@@ -4,8 +4,7 @@ import { effectiveRubricVersion } from './engine/settings';
 import type { Settings, StoredResult } from './engine/types';
 import { RESULT_PROPERTY_KEY, scoringFields, storedResult, toIssueInputs, type JiraIssue, type JiraRemoteLink } from './inputs';
 import { jira, type As } from '../infra/jira';
-import { extractAdf, plainText } from './engine/adf';
-import type { IssueInputs } from './engine/types';
+import { isEmptyWorkItem } from './engine/empty';
 
 export type ScoreOutcome =
   | { status: 'notApplicable'; issueKey: string; issueTypeName: string }
@@ -20,9 +19,7 @@ export type ScoreOutcome =
       isEmpty: boolean;
     };
 
-/** A work item with nothing to score but its summary. */
-export const isEmptyWorkItem = (i: IssueInputs) =>
-  !i.acFieldValue?.trim() && !plainText(extractAdf(i.descriptionAdf)).trim();
+export { isEmptyWorkItem };
 
 const log = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry));
 
