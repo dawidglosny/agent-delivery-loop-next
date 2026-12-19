@@ -1,6 +1,7 @@
-import { extractAdf, plainText } from './adf';
+import { extractAdf } from './adf';
 import { extractFeatures } from './features';
 import { extractPaths } from './paths';
+import { inScopeText } from './scope';
 import { inputHash } from './hash';
 import { score } from './rubric';
 import type { IssueInputs, ScoreResult, Settings } from './types';
@@ -17,7 +18,9 @@ export const isApplicable = (issueTypeName: string, settings: Settings): boolean
 export function scoreIssue(inputs: IssueInputs, settings: Settings): ScoreResult {
   const result = score(extractFeatures(inputs, settings), settings, inputHash(inputs));
   // File paths named in the summary and description, for the lane-fit check. They don't change the score.
-  return { ...result, paths: extractPaths(`${inputs.summary}\n${plainText(extractAdf(inputs.descriptionAdf))}`) };
+  // Out-of-scope sections are skipped: a file the work item excludes is not a file it changes (KAN-16).
+  const description = inScopeText(extractAdf(inputs.descriptionAdf), settings.dictionaries.scope);
+  return { ...result, paths: extractPaths(`${inputs.summary}\n${description}`) };
 }
 
 /** True when a stored result no longer matches the inputs or the rubric (AF-FR-02). */

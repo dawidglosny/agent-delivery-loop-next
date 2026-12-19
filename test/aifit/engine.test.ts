@@ -4,7 +4,7 @@ import { gwtTriples } from '../../src/aifit/engine/features';
 import { DEFAULT_SETTINGS, isApplicable, isStale, scoreIssue } from '../../src/aifit/engine';
 import { canonicalJson, inputHash } from '../../src/aifit/engine/hash';
 import { scaleSubChecks } from '../../src/aifit/engine/rubric';
-import { nextSettings, validateSettings } from '../../src/aifit/engine/settings';
+import { RUBRIC_CODE_VERSION, nextSettings, validateSettings } from '../../src/aifit/engine/settings';
 import { countMatches, hostOf, isDesignUrl, matchedTerms, normalize } from '../../src/aifit/engine/text';
 import type { IssueInputs, ScoreResult, Settings } from '../../src/aifit/engine/types';
 import * as F from './fixtures';
@@ -242,7 +242,7 @@ describe('rubric v1 (spec §4.2 and §12.2)', () => {
     expect(s85.rubricVersion).toBe(S.rubricVersion + 1);
     const after = scoreIssue(inputs, s85);
     expect(after.band).toBe('hybrid');
-    expect(after.rubricVersion).toBe(2001);
+    expect(after.rubricVersion).toBe(2000 + RUBRIC_CODE_VERSION);
     expect(isStale(before, after.inputHash, after.rubricVersion)).toBe(true);
   });
 });

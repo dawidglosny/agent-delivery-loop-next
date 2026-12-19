@@ -1,8 +1,12 @@
 import { DEFAULT_LANES, LANES_VERSION, readLanes, validateLanes } from './lanes';
 import type { CriterionId, DictionaryKey, Settings } from './types';
 
-/** Bump on every change to the engine's default rules (spec §13). */
-export const RUBRIC_CODE_VERSION = 1;
+/**
+ * Bump on every change to the engine's default rules (spec §13).
+ * 2 (KAN-16): the payments dictionary no longer has the bare word "card"; paths under an
+ * out-of-scope heading are not read. Stored results re-score lazily (isStale).
+ */
+export const RUBRIC_CODE_VERSION = 2;
 
 export const effectiveRubricVersion = (settings: Settings): number =>
   settings.rubricVersion * 1000 + RUBRIC_CODE_VERSION;
@@ -14,7 +18,23 @@ export const DEFAULT_DICTIONARIES: Record<DictionaryKey, string[]> = {
   ui: ['ui', 'frontend', 'ux', 'design', 'screen', 'form', 'mobile', 'web'],
   openQuestion: ['tbd', 'todo', '???', 'to be decided', 'open question', 'do ustalenia', 'do potwierdzenia'],
   auth: ['auth', 'authentication', 'login', 'sign-in', 'sign-up', 'password', 'sso', 'oauth', 'jwt', 'logowanie', 'hasło'],
-  payments: ['payment', 'billing', 'invoice', 'card', 'checkout', 'refund', 'płatność', 'faktura'],
+  // Matching is whole-word or whole-phrase: a bare "card" flagged "Landed card" (KAN-16), and
+  // "card payment" does not match "card payments", so both forms are listed.
+  payments: [
+    'payment',
+    'billing',
+    'invoice',
+    'credit card',
+    'debit card',
+    'card number',
+    'card details',
+    'card payment',
+    'card payments',
+    'checkout',
+    'refund',
+    'płatność',
+    'faktura',
+  ],
   security: ['security', 'permission', 'role', 'encryption', 'secret', 'vulnerability', 'uprawnienia', 'bezpieczeństwo'],
   personalData: ['pii', 'personal data', 'gdpr', 'rodo', 'email address', 'phone number', 'dane osobowe'],
   dataMigration: ['migration', 'delete data', 'purge', 'backfill', 'schema change', 'migracja'],
@@ -96,6 +116,23 @@ export function nextSettings(current: Settings, draft: Settings): Settings {
 }
 
 /** Old shapes still read: missing fields take defaults, lanes are coerced (see readLanes). */
+/**
+ * The default payments list before KAN-16. Saving settings stores every dictionary, so
+ * sites that saved settings carry this list. When it is exactly this list (same terms,
+ * same order) an admin never changed it, and it reads as the current default. Any
+ * other list is the admin's and is kept as is. Nothing is rewritten in storage.
+ */
+export const LEGACY_PAYMENTS_V1: readonly string[] = ['payment', 'billing', 'invoice', 'card', 'checkout', 'refund', 'płatność', 'faktura'];
+
+const sameTerms = (a: unknown, b: readonly string[]) =>
+  Array.isArray(a) && a.length === b.length && a.every((t, i) => t === b[i]);
+
+function readDictionaries(saved: Partial<Settings['dictionaries']> | undefined): Settings['dictionaries'] {
+  const merged = { ...DEFAULT_SETTINGS.dictionaries, ...saved };
+  if (sameTerms(saved?.payments, LEGACY_PAYMENTS_V1)) merged.payments = DEFAULT_SETTINGS.dictionaries.payments;
+  return merged;
+}
+
 export function mergeSettings(saved: Partial<Settings> | undefined | null): Settings {
   // Copies the defaults, so callers never share (and mutate) DEFAULT_LANES.
   if (!saved) return { ...DEFAULT_SETTINGS, lanes: readLanes(undefined) };
@@ -104,7 +141,7 @@ export function mergeSettings(saved: Partial<Settings> | undefined | null): Sett
     ...saved,
     thresholds: { ...DEFAULT_SETTINGS.thresholds, ...saved.thresholds },
     weights: { ...DEFAULT_SETTINGS.weights, ...saved.weights },
-    dictionaries: { ...DEFAULT_SETTINGS.dictionaries, ...saved.dictionaries },
+    dictionaries: readDictionaries(saved.dictionaries),
     lanesVersion: LANES_VERSION,
     lanes: readLanes(saved.lanes),
   };
