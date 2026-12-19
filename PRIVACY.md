@@ -30,7 +30,7 @@ Every property the app writes to a work item is listed here. All of them start w
 | Task Poker sessions: state, round, facilitator and participant **Atlassian account IDs** | To run a voting session | Until the session is cancelled or the work item is deleted |
 | Task Poker votes: voter **Atlassian account ID**, chosen option and parameters | To count and reveal votes | As above |
 | App settings: thresholds, weights, issue types, field choices, design domains and agent lanes (implementer, mode, kind, model, verification gates, scope) | To configure scoring and lanes | While the app is installed |
-| Rate-limit marks: a key made of the work item or project and a **hash** of the account ID (never the ID itself), with the time of the last action | To stop repeated writes from one person in a few seconds | See *Retention and deletion* |
+| Rate-limit marks: a key made of the work item or project and a **hash** of the account ID (never the ID itself), with the time of the last action | To stop repeated writes from one person in a few seconds | One hour |
 
 ## Never stored or logged
 
@@ -57,7 +57,7 @@ The app edits a work item only when a user asks it to, and these actions run wit
 - "Cancel and clear decision" in Task Poker removes the decision property.
 - Uninstalling the app removes all Forge storage data, as the Forge platform does for every app.
 - Jira issue properties stay on the work item until the item is deleted.
-- Rate-limit marks are kept until the app is uninstalled. They hold no account ID, only a hash.
+- Rate-limit marks expire one hour after they are written; Forge deletes expired marks within 48 hours. They hold no account ID, only a hash.
 
 To request access to, or deletion of, data linked to your account ID, use the support contact listed on the app's installation page.
 

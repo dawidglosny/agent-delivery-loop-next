@@ -38,7 +38,7 @@ Today "agent" is a single option. Real teams split work by risk and specialty, w
 - **Rovo is untested live.** The Rovo agent actions and MCP tools build and pass unit tests, but the test site has no Rovo. A live check comes before any pull-based tools build on them.
 - **Calibration and analytics need delivered work.** Lane evidence ranks lanes only with at least 5 deliveries each, and the test project has none landed yet. AI-Fit calibration and team analytics wait for real delivered items, not more code.
 - **delegate-skills bridge: step 1 done.** A person can paste a delegate-relay `result.json` into the run form (30e113b, 298d299). Mapping lanes to delegate implementers, and any automatic relay, is deferred.
-- **Rate-limit marks** are small Forge storage keys with a hashed account ID. They need a lifetime or a cleanup so they do not grow without bound.
+- **Rate-limit marks** are small Forge storage keys with a hashed account ID. They now expire after one hour (Forge KVS TTL), so they do not grow without bound.
 
 ## Principles we keep
 
