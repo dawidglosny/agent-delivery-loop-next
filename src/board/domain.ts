@@ -57,6 +57,8 @@ export type Card = {
 export type Skip = 'human' | 'voting' | 'undecided' | 'old';
 
 const day = (iso: string) => iso.slice(0, 10);
+/** " on 2026-12-18", or nothing when the date is missing. */
+const onDay = (iso: string | null | undefined) => (iso ? ` on ${day(iso)}` : '');
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
 type OutcomeLike = { decidedAt: string; state: string; reworkCount: number; lastDoneAt: string; firstDoneAt: string };
@@ -153,7 +155,7 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
   // 3 Fail closed.
   if (!runs.ok || !reviews.ok || !dispatch.ok) return card('attention', 'Run, review or dispatch data is unreadable. Check the work item.');
   // 4
-  if (review?.kind === 'changes-requested') return card('rework', `Changes requested on ${day(review.reviewedAt ?? '')}.`);
+  if (review?.kind === 'changes-requested') return card('rework', `Changes requested${onDay(review.reviewedAt)}.`);
   // 5
   if (ls && !isRoutable(ls.status)) return card('attention', ls.reason ?? 'The lane cannot take this work. Re-decide.');
   // 6
@@ -162,7 +164,7 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
   }
   // 7
   if (latest) {
-    if (review?.kind === 'approved') return card('review', `Approved on ${day(review.reviewedAt ?? '')}: waiting for a person to land it.`);
+    if (review?.kind === 'approved') return card('review', `Approved${onDay(review.reviewedAt)}: waiting for a person to land it.`);
     return card('review', `Run completed on ${day(latest.recordedAt)}: awaiting review.`);
   }
   // 8
