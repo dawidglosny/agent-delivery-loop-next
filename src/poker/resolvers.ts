@@ -34,6 +34,7 @@ import { laneEvidence, type Evidence } from '../outcome/lanes';
 import { projectOutcomeEntries } from '../outcome/service';
 import { cachedFor, outcomesCacheKey } from '../outcome/cache';
 import { fieldText } from '../aifit/inputs';
+import { isApplicable } from '../aifit/engine';
 import type { AdfNode } from '../aifit/engine/types';
 import { jira, JiraError } from '../infra/jira';
 import { loadSettings } from '../infra/store';
@@ -100,6 +101,8 @@ type Loaded = {
   stored: Readiness;
   /** A stored result exists and says the work item has no description and no acceptance criteria. */
   storedEmpty: boolean;
+  /** Work types AI-Fit scores (admin setting): a missing score on any other type is not "unscored". */
+  enabledIssueTypes: string[];
   acFieldId?: string;
   storyPointsFieldId?: string;
 };
@@ -146,6 +149,7 @@ async function load(ctx: Ctx, fresh: boolean): Promise<Loaded | PokerEnvelope<ne
     lanes,
     stored: stored && !stored.isEmpty ? stored : null,
     storedEmpty: !!stored?.isEmpty,
+    enabledIssueTypes: settings.enabledIssueTypes,
     acFieldId: settings.acFieldId,
     storyPointsFieldId: settings.storyPointsFieldId,
   };
@@ -160,17 +164,22 @@ async function storedReadiness(issueId: string): Promise<Readiness> {
 }
 
 /** Why there is no score. Reads the work item only when nothing is stored; any failure is "unknown". */
-async function missingScore(l: Loaded): Promise<MissingScore> {
+async function missingScore(l: Loaded): Promise<{ missing: MissingScore; issueType?: string }> {
   // A stored empty result wins over current content until AI-Fit rescores it; the edit trigger does that.
-  if (l.storedEmpty) return 'empty';
-  const fields = ['description', ...(l.acFieldId ? [l.acFieldId] : [])];
+  if (l.storedEmpty) return { missing: 'empty' };
+  const fields = ['description', 'issuetype', ...(l.acFieldId ? [l.acFieldId] : [])];
   const issue = await jira.getIssue<{ fields: Record<string, unknown> }>('user', l.issueId, fields, []).catch(() => null);
-  if (!issue) return 'unknown';
+  if (!issue) return { missing: 'unknown' };
   const f = issue.fields ?? {};
-  return classifyMissingScore({
-    descriptionAdf: (f.description as AdfNode | null | undefined) ?? null,
-    acFieldValue: l.acFieldId ? fieldText(f[l.acFieldId]) : null,
-  });
+  const issueType = (f.issuetype as { name?: string } | undefined)?.name;
+  // Same check as the scorer (isApplicable): a type AI-Fit skips is never "not scored yet".
+  if (issueType && !isApplicable(issueType, { enabledIssueTypes: l.enabledIssueTypes })) return { missing: 'notApplicable', issueType };
+  return {
+    missing: classifyMissingScore({
+      descriptionAdf: (f.description as AdfNode | null | undefined) ?? null,
+      acFieldValue: l.acFieldId ? fieldText(f[l.acFieldId]) : null,
+    }),
+  };
 }
 
 function readiness(r: Readiness): ReadinessSummary {
@@ -205,7 +214,7 @@ async function view(l: Loaded, session: Session | null, votes?: Vote[], backgrou
       role,
       issueKey: l.issueKey,
       readiness: readiness(l.stored),
-      ...(l.stored ? {} : background ? { skipNote: true } : { missing: await missingScore(l) }),
+      ...(l.stored ? {} : background ? { skipNote: true } : await missingScore(l)),
       lanes: l.lanes,
       now: l.now,
     }),

@@ -20,6 +20,8 @@ import { currentReview, REVIEWS_PROPERTY_KEY } from '../review/domain';
 import { DISPATCH_PROPERTY_KEY } from '../dispatch/domain';
 import { OUTCOME_PROPERTY_KEY } from '../outcome/domain';
 import { buildBoard, handedOffIds, type Board, type BoardInput } from '../board/domain';
+import { isApplicable } from '../aifit/engine';
+import { isListed, nextStep, sortRows, topGap } from './domain';
 
 export type ProjectRow = {
   id: string;
@@ -47,13 +49,22 @@ export type ProjectRow = {
   /** Latest agent run of the current decision (self-reported); null when none. */
   lastRun: { label: string; appearance: Appearance; review: { label: string; appearance: Appearance; text: string } | null } | null;
   group: Group;
+  /** The one thing a person does next (nextStep). */
+  next: string;
+  /** The gap worth the most points, and how many more; null without gaps or a score. */
+  topGap: { title: string; more: number } | null;
+  /** AI-Fit scores this work type (admin setting). False: never queued for scoring. */
+  scoredType: boolean;
 };
 
 export type ProjectView = {
   projectKey: string;
   /** The admin's band thresholds, for the board's legend. */
   thresholds: { agent: number; hybrid: number };
+  /** Sorted by sortRows: closest to a decision first. */
   rows: ProjectRow[];
+  /** Open work items left out because AI-Fit doesn't score their type (and nobody decided on them), by type. */
+  skippedTypes: { type: string; count: number }[];
   truncated: boolean;
   /** Null when the outcome search failed; the board still shows the rows. */
   outcomes: (DeliveryStats & { truncated: boolean; byLane: LaneRecord[] }) | null;
@@ -77,7 +88,8 @@ const PROPS = [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY, RUNS_PROPERTY_KEY, RE
 
 /** `handedOff`: the Agent work tab has the item past "To hand off" (see handedOffIds). */
 /** `rubricVersion`: the current effective rubric version; null skips the stale check. */
-export function toRow(i: SearchIssue, lanes: LaneRef[] = [], handedOff = false, rubricVersion: number | null = null): ProjectRow {
+/** `scoredType`: AI-Fit scores the item's work type (isApplicable). */
+export function toRow(i: SearchIssue, lanes: LaneRef[] = [], handedOff = false, rubricVersion: number | null = null, scoredType = true): ProjectRow {
   const r = (i.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null;
   const d = (i.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null;
   const summary = i.fields?.summary ?? '';
@@ -104,6 +116,9 @@ export function toRow(i: SearchIssue, lanes: LaneRef[] = [], handedOff = false, 
     riskWarning: ls?.status === 'ok' ? laneRiskWarning(ls.lane, toGuardReadiness(r), d?.reviewer) : null,
     lastRun: lastRunOf(i.properties?.[RUNS_PROPERTY_KEY], i.properties?.[REVIEWS_PROPERTY_KEY], d),
     group: groupOf({ key: i.key, summary, readiness: r, decision: d, laneState: ls, handedOff }),
+    next: nextStep({ readiness: r, decision: d, laneState: ls, handedOff }),
+    topGap: topGap(r),
+    scoredType,
   };
 }
 
@@ -111,7 +126,8 @@ function lastRunOf(raw: unknown, rawReviews: unknown, d: DecisionProperty | null
   if (d?.status !== 'decided') return null;
   const r = readRuns(raw);
   if (!r.ok && r.unverified) {
-    return { label: 'Run data unverified', appearance: 'moved', review: { label: 'Not counted', appearance: 'default', text: UNVERIFIED_TEXT } };
+    // The board prefixes "Run: ", so the label is the state only.
+    return { label: 'Unverified', appearance: 'moved', review: { label: 'Not counted', appearance: 'default', text: UNVERIFIED_TEXT } };
   }
   const last = r.ok ? lastRun(r.runs, d.decidedAt) : null;
   if (!last) return null;
@@ -195,10 +211,22 @@ async function list(projectKey: string): Promise<ProjectView> {
   const openInputs = issues.map((i) => boardInput(i, false, markers));
   const board = buildBoard([...openInputs, ...(done ?? []).map((i) => boardInput(i, true))], lanes, now);
   const handedOff = handedOffIds(openInputs, lanes, now);
+  const skipped = new Map<string, number>();
+  const rows: ProjectRow[] = [];
+  for (const i of issues) {
+    const type = i.fields?.issuetype?.name ?? '';
+    const scoredType = isApplicable(type, settings);
+    if (!isListed(scoredType, (i.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null)) {
+      skipped.set(type, (skipped.get(type) ?? 0) + 1);
+      continue;
+    }
+    rows.push(toRow(i, lanes, handedOff.has(String(i.id)), effectiveRubricVersion(settings), scoredType));
+  }
   return {
     projectKey,
     thresholds: settings.thresholds,
-    rows: issues.map((i) => toRow(i, lanes, handedOff.has(String(i.id)), effectiveRubricVersion(settings))),
+    rows: sortRows(rows),
+    skippedTypes: [...skipped].map(([type, count]) => ({ type, count })).sort((a, b) => a.type.localeCompare(b.type)),
     truncated: issues.length >= LIMIT,
     outcomes,
     board: { ...board, landedTruncated: (done?.length ?? 0) >= DONE_LIMIT, landedUnavailable: done === null, dispatchUnavailable: dispatched === null },
@@ -233,7 +261,8 @@ export function registerProjectResolvers(resolver: Resolver) {
     try {
       const view = await list(key);
       // Unscored items, and items scored with an older rubric (they show a stale score until then).
-      const missing = view.rows.filter((r) => (r.score === null && !r.empty) || r.stale).map((r) => ({ kind: 'rescore' as const, issueId: r.id }));
+      // A type AI-Fit doesn't score is never queued: the job would skip it and the button would never clear.
+      const missing = view.rows.filter((r) => r.scoredType && ((r.score === null && !r.empty) || r.stale)).map((r) => ({ kind: 'rescore' as const, issueId: r.id }));
       await enqueue(missing);
       console.log(JSON.stringify({ fn: 'project.scoreMissing', queued: missing.length, code: 'OK' }));
       return { ok: true as const, data: { queued: missing.length } };

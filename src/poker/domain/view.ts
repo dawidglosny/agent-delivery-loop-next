@@ -59,6 +59,8 @@ export function toSessionView(p: {
   readiness: ReadinessSummary;
   /** Why the score is missing; unknown when omitted. Ignored when there is a score. */
   missing?: MissingScore;
+  /** The work type's name, for the notApplicable note. */
+  issueType?: string;
   /** A background poll: leave the note out when there is no score, so no work item read is needed. */
   skipNote?: boolean;
   lanes?: LaneRef[];
@@ -67,7 +69,7 @@ export function toSessionView(p: {
   const { session: s, votes, accountId } = p;
   const myVote = s ? (votes.find((v) => v.voterId === accountId) ?? null) : null;
   const lanes = p.lanes ?? [];
-  const base = { serverTime: p.now, issueKey: p.issueKey, me: { accountId, role: p.role, myVote }, readiness: p.readiness, ...(p.readiness ? { readinessNote: null } : p.skipNote ? {} : { readinessNote: missingScoreNote(p.missing ?? 'unknown') }), lanes };
+  const base = { serverTime: p.now, issueKey: p.issueKey, me: { accountId, role: p.role, myVote }, readiness: p.readiness, ...(p.readiness ? { readinessNote: null } : p.skipNote ? {} : { readinessNote: missingScoreNote(p.missing ?? 'unknown', p.issueType) }), lanes };
   if (!s) return { ...base, session: null };
 
   const voters = new Set(votes.map((v) => v.voterId));

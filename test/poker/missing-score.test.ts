@@ -42,6 +42,13 @@ describe('why the AI-Fit score is missing', () => {
       }
   });
 
+  it('a work type AI-Fit skips: says so by name, never "not scored yet", and names the admin setting', () => {
+    const note = missingScoreNote('notApplicable', 'Epic');
+    expect(note).toBe("AI-Fit doesn't score Epic work items, so there is no score to delegate on. A Jira admin can enable the type in AI-Fit settings (Next).");
+    expect(note).not.toMatch(/not been scored yet|Score … unscored/);
+    expect(missingScoreNote('notApplicable')).toMatch(/^AI-Fit doesn't score this work type/);
+  });
+
   it('could not read the work item: unknown, neutral text that does not blame the description', () => {
     const k = classifyMissingScore(null);
     expect(k).toBe('unknown');
@@ -56,6 +63,9 @@ describe('view carries the note', () => {
   it('sets the note when there is no score, neutral by default', () => {
     expect(toSessionView({ ...base, readiness: null }).readinessNote).toBe('No AI-Fit score yet.');
     expect(toSessionView({ ...base, readiness: null, missing: 'unscored' }).readinessNote).toMatch(/not been scored yet/);
+  });
+  it('passes the work type to the note', () => {
+    expect(toSessionView({ ...base, readiness: null, missing: 'notApplicable', issueType: 'Epic' }).readinessNote).toMatch(/^AI-Fit doesn't score Epic work items/);
   });
   it('a background poll with no score omits the note', () => {
     expect('readinessNote' in toSessionView({ ...base, readiness: null, skipNote: true })).toBe(false);

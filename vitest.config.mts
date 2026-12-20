@@ -8,6 +8,7 @@ const gated = {
   'src/run/relay.ts': 95,
   'src/review/domain.ts': 95,
   'src/board/domain.ts': 95,
+  'src/project/domain.ts': 95,
   'src/dispatch/domain.ts': 95,
   'src/brief/domain.ts': 95,
   'src/outcome/domain.ts': 95,

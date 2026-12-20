@@ -11,7 +11,7 @@ export { DEFAULT_SETTINGS, effectiveRubricVersion, nextSettings, validateSetting
 export { inputHash } from './hash';
 export { extractPaths, pathKind, type PathHint, type PathKind } from './paths';
 
-export const isApplicable = (issueTypeName: string, settings: Settings): boolean =>
+export const isApplicable = (issueTypeName: string, settings: Pick<Settings, 'enabledIssueTypes'>): boolean =>
   settings.enabledIssueTypes.includes(issueTypeName);
 
 /** Pure, deterministic scoring: same inputs and settings, same result (AF-FR-07). */
