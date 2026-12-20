@@ -79,16 +79,23 @@ describe('Rovo grouping (spec delta §6)', () => {
     expect(groupOf(c({ ...tp14, gaps: [gap] }))).toBe('quickWin');
     expect(groupOf(c({ ...tp14, gaps: [gap, gap] }))).toBe('quickWin');
     expect(groupOf(c({ ...tp14, gaps: [gap, gap, gap], projectedScore: 100 }))).toBe('needsWork');
-    // A Not ready item is never a quick win, however high its projection, and a low score is not "Keep human".
+    // A Not ready item is never a quick win, however high its projection, and a low score is not "Human-led".
     expect(groupOf(c({ ...tp14, score: 52, band: 'human', gaps: [gap], projectedScore: 100 }))).toBe('needsWork');
   });
 
   it('describes decisions', () => {
     expect(decisionText(null)).toBe('no team decision yet');
     expect(decisionText(decision({ status: 'voting' }))).toBe('Task Poker vote in progress');
-    expect(decisionText(decision())).toBe('team decided: Agent (M model, ≤ 200k tokens, 5 iterations, human review; 100% consensus)');
+    expect(decisionText(decision())).toBe('team decided: Agent (Medium model tier, ≤ 200k tokens, 5 iterations, human review; 100% consensus)');
     expect(decisionText(decision({ option: 'hybrid', reviewer: 'agent', tokenBudget: 1_000_000 }))).toContain('≤ 1M tokens, 5 iterations, AI review');
     expect(decisionText(decision({ option: 'human' }))).toBe('team decided: Human (100% consensus)');
+  });
+
+  it('names the lane from settings, falling back to its stored key', () => {
+    const d = decision({ lane: 'tests' });
+    const lane = { key: 'tests', name: 'Tests', implementer: 'claude-code' as const, mode: 'autonomous-run' as const, scope: [] as string[], gateCount: 2, kind: 'tests' as const };
+    expect(decisionText(d, { status: 'ok', lane, reason: null })).toContain('Agent, Tests lane (');
+    expect(decisionText(d)).toContain('Agent, tests lane (');
   });
 
   it('readiness text cites the score, gaps and projection', () => {
@@ -98,6 +105,7 @@ describe('Rovo grouping (spec delta §6)', () => {
     expect(readinessText('TP-9', null)).toContain('has not scored');
     // The same vX.Y the AI-Fit panel shows, never the raw stored number (e.g. 1008).
     expect(text).toMatch(/rubric v\d+\.\d+\.$/m);
+    expect(text).toContain('Scored 2026-12-17, rubric');
   });
 
   it('candidates text groups items in a fixed order', () => {

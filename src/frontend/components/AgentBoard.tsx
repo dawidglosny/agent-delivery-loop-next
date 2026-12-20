@@ -169,7 +169,7 @@ export const AgentBoard = ({ board, byLane }: { board: Board; byLane: LaneRecord
         )}
         {board.unverified > 0 && (
           <SectionMessage appearance="warning">
-            <Text>{`${plural(board.unverified, 'work item has', 'work items have')} run, review or hand-off data saved outside the app (or before verified storage). It is not trusted or counted. A Jira admin can adopt it in AI-Fit settings (Next).`}</Text>
+            <Text>{`${plural(board.unverified, 'work item has', 'work items have')} run, review or hand-off data saved outside the app (or before verified storage). It is not trusted or counted. A Jira admin can adopt it in Agent Delivery Loop settings (Next).`}</Text>
           </SectionMessage>
         )}
 

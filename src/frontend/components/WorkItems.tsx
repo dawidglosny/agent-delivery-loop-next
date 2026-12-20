@@ -16,7 +16,7 @@ const FUNNEL: { key: Exclude<Filter, 'all'>; label: string; hint: string }[] = [
   { key: 'needsWork', label: 'Needs refinement', hint: 'Gaps or a blocker' },
   { key: 'quickWin', label: 'Quick wins', hint: `≤ ${QUICK_WIN_MAX_GAPS} gaps from ready` },
   { key: 'ready', label: 'Ready for an agent', hint: 'Decide or hand off' },
-  { key: 'keepHuman', label: 'Keep human', hint: 'Decided or risky' },
+  { key: 'keepHuman', label: 'Human-led', hint: 'Decided human or capped by risk' },
 ];
 
 const EMPTY: Record<Filter, string> = {
@@ -72,8 +72,8 @@ const ScoreCell = ({ r }: { r: ProjectRow }) => {
         </Tooltip>
       )}
       {r.bandCapped && (
-        <Tooltip content={r.capDomains.length ? `Band capped by risk: touches ${domainList(r.capDomains)}, human review required` : 'Band capped by risk: human review required'}>
-          <Lozenge appearance="removed">Risk</Lozenge>
+        <Tooltip content={r.capDomains.length ? `Capped by risk: touches ${domainList(r.capDomains)}, a person reviews it` : 'Capped by risk: a person reviews it'}>
+          <Lozenge appearance="removed">Capped by risk</Lozenge>
         </Tooltip>
       )}
     </Inline>
@@ -289,7 +289,7 @@ export const WorkItems = ({ view, busy, onOpenAgentWork }: { view: ProjectView; 
         <Stack space="space.050">
           {view.skippedTypes.length > 0 && (
             <Text size="small" color="color.text.subtle">
-              {`Not listed: ${view.skippedTypes.map((s) => `${s.count} ${s.type}`).join(', ')}. AI-Fit doesn't score ${view.skippedTypes.length === 1 ? 'this work type' : 'these work types'}; a Jira admin can enable it in AI-Fit settings (Next).`}
+              {`Not listed: ${view.skippedTypes.map((s) => `${s.count} ${s.type}`).join(', ')}. AI-Fit doesn't score ${view.skippedTypes.length === 1 ? 'this work type' : 'these work types'}; a Jira admin can enable it in Agent Delivery Loop settings (Next).`}
             </Text>
           )}
           {view.truncated && (
@@ -316,7 +316,7 @@ export const WorkItems = ({ view, busy, onOpenAgentWork }: { view: ProjectView; 
             {`AI-Fit bands: ${BAND_LABEL.agent} ≥ ${t.agent} · ${BAND_LABEL.hybrid} ${t.hybrid}–${t.agent - 1} · ${BAND_LABEL.human} < ${t.hybrid}. Risk = band capped by risk (payments, auth, personal data…): human review required.`}
           </Text>
           <Text size="small" color="color.text.subtle">
-            {`Groups: Ready for an agent = decided for an agent and not handed off yet, or ${BAND_LABEL.agent} · Quick wins = ${BAND_LABEL.hybrid}, ${QUICK_WIN_MAX_GAPS} gaps or fewer from ${BAND_LABEL.agent} · Needs refinement = other ${BAND_LABEL.hybrid}, ${BAND_LABEL.human}, a blocker, or a lane that can't take it · Keep human = decided for a human, or Risk. Handed-off work moves to Agent work.`}
+            {`Groups: Ready for an agent = decided for an agent and not handed off yet, or ${BAND_LABEL.agent} · Quick wins = ${BAND_LABEL.hybrid}, ${QUICK_WIN_MAX_GAPS} gaps or fewer from ${BAND_LABEL.agent} · Needs refinement = other ${BAND_LABEL.hybrid}, ${BAND_LABEL.human}, a blocker, or a lane that can't take it · Human-led = decided for a human, or capped by risk (a person leads or reviews). Handed-off work moves to Agent work.`}
           </Text>
           <Text size="small" color="color.text.subtle">
             Search in JQL with nextAiFitScore, nextAiFitBand, nextTpDecision, nextTpLane, nextTpReviewer, nextAdlDelivered, nextAdlRework and nextAdlRunStatus.

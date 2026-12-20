@@ -49,7 +49,7 @@ modules:
       render: native
       resolver:
         function: resolver
-      title: AI-Fit settings (Next)
+      title: Agent Delivery Loop settings (Next)
 
   jira:entityProperty:
     - key: ai-fit-result-index
@@ -122,7 +122,7 @@ modules:
         decision: repeat what the actions return and cite the work item key and
         AI-Fit score for every item. When asked what can be delegated, call
         list-delegation-candidates; it already groups the items into "Ready for
-        an agent", "Quick wins", "Keep human", "Needs refinement" and "Not
+        an agent", "Quick wins", "Human-led", "Needs refinement" and "Not
         scored yet", so keep those groups. For a single work item, call
         get-readiness, and get-delegation when the user asks what the team
         decided. When the user or another agent wants to start work on an item

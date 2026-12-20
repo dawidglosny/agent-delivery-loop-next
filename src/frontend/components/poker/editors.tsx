@@ -27,7 +27,7 @@ export const LanePicker = ({
   const laneFitNow = laneFit(lanes.find((l) => l.key === p.lane), fit);
   return lanes.length === 0 ? (
     <Text size="small" color="color.text.subtle">
-      No lanes are set up, so this decision has no lane. A Jira admin can add lanes in AI-Fit settings (Next).
+      No lanes are set up, so this decision has no lane. A Jira admin can add lanes in Agent Delivery Loop settings (Next).
     </Text>
   ) : (
     <Stack space="space.050">

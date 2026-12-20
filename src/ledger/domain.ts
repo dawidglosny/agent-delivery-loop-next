@@ -26,7 +26,7 @@ export const ledgerKey = (kind: LedgerKind, issueId: string) => `adl:${kind}:${i
 export const UNVERIFIED = Object.freeze({ unverified: true as const });
 
 export const UNVERIFIED_TEXT =
-  'Runs, verdicts or the hand-off on this work item were saved outside the app (or before verified storage) and are not trusted. A Jira admin can adopt them in AI-Fit settings (Next).';
+  'Runs, verdicts or the hand-off on this work item were saved outside the app (or before verified storage) and are not trusted. A Jira admin can adopt them in Agent Delivery Loop settings (Next).';
 
 /** True for a value that reads as "nothing stored": missing, or an empty list (a marker is never a list). */
 export function isEmptyLedger(kind: LedgerKind, value: unknown): boolean {

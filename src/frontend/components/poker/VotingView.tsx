@@ -55,10 +55,10 @@ export const VotingView = ({ s, view, lanes, guardReadiness, canAct, canFacilita
             Reset
           </Button>
           <Button appearance="subtle" onClick={() => void call('startTimer', { seconds: 10 })} isDisabled={busy}>
-            10s
+            10 s timer
           </Button>
           <Button appearance="subtle" onClick={() => void call('startTimer', { seconds: 60 })} isDisabled={busy}>
-            1m
+            1 min timer
           </Button>
         </Inline>
       ) : (

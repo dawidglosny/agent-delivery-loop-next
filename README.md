@@ -28,11 +28,11 @@ A Forge app for Jira Cloud that helps a software team decide **which work items 
    - Files outside the lane's kind are flagged.
 6. **Review sign-off.** Another person with edit permission (never the one who recorded the run) can *Approve* or *Request changes* on the latest completed run. A newer run or a re-decide makes the verdict out of date. A reviewed run is never rewritten: saving it again records a new run, so the verdict goes out of date. A verdict never changes the work item's status. Runs and verdicts are kept in the app's own storage; the work item properties are only their search index (see Security).
 7. **The board** (project → *Delegation board (Next)*).
-   - *Work items* groups open items into *Ready for an agent*, *Quick wins*, *Needs refinement*, *Keep human*, *In delivery* and *Not scored yet*, with score, gaps, the decision, the last run and its review. A quick win is *Ready with gaps* with at most 2 gaps. *In delivery* is decided agent or hybrid work already handed off; the *Agent work* tab follows it from there.
+   - *Work items* groups open items into *Ready for an agent*, *Quick wins*, *Needs refinement*, *Human-led*, *In delivery* and *Not scored yet*, with score, gaps, the decision, the last run and its review. A quick win is *Ready with gaps* with at most 2 gaps. *In delivery* is decided agent or hybrid work already handed off; the *Agent work* tab follows it from there.
    - *Agent work* shows decided agent and hybrid work as a read-only state machine by lane: *To hand off → Dispatched → In review → Landed / Rework*, plus *Needs attention*. Each card says why it is there, and columns that are empty everywhere are hidden. A Landed card that was done without a review sign-off is tagged *Not reviewed*.
 8. **Outcomes.** Delivery is tracked per work item from Jira status changes. *Delivery outcomes* on the board show first-time-right rates by option, AI-Fit band and lane. Rework is a reopen after Done, or changes requested in review, counted once per item.
 
-**Settings** (Jira settings → Apps → *AI-Fit settings (Next)*, Jira admins) include:
+**Settings** (Jira settings → Apps → *Agent Delivery Loop settings (Next)*, Jira admins) include:
 - thresholds and criterion weights;
 - issue types, the story-point and acceptance-criteria fields, and design domains;
 - **agent lanes**: implementer, mode, kind, model, verification gates and scope;
@@ -71,7 +71,7 @@ nextTpDecidedAt >= -7d
 This line is not distributed yet: there is no public installation link. Install it from the development environment (see [Develop](#develop)):
 
 1. `forge deploy -e development`, then `forge install -e development --site <your-site>.atlassian.net --product jira`, and approve the permissions.
-2. As a Jira admin, open **Settings (gear) → Apps → AI-Fit settings (Next)**, choose a project in *Demo data* and click **Create demo work items**. This creates six work items labelled `demo-adl`, scores them in the background (a few seconds) and links one as blocked by another.
+2. As a Jira admin, open **Settings (gear) → Apps → Agent Delivery Loop settings (Next)**, choose a project in *Demo data* and click **Create demo work items**. This creates six work items labelled `demo-adl`, scores them in the background (a few seconds) and links one as blocked by another.
 
 The app needs a Jira Software project (company-managed or team-managed). It works without changing any settings.
 
@@ -108,7 +108,7 @@ Expected bands for the demo items (default settings: Agent-ready ≥ 80, Ready w
 
 **6. JQL.** Try the examples above in *Filters → Advanced search*.
 
-**7. Settings.** In **AI-Fit settings (Next)**, change a threshold or a weight and save. Scores are recalculated with the new rubric version when a work item is next opened or changed.
+**7. Settings.** In **Agent Delivery Loop settings (Next)**, change a threshold or a weight and save. Scores are recalculated with the new rubric version when a work item is next opened or changed.
 - In *Agent lanes*, add or edit a lane. Lane changes never start a new rubric version.
 - A lane's *Kind* (Any work, Tests only, Docs only, UI and its tests) turns on the lane-fit warning.
 - Lanes saved before *Kind* existed get one for the default keys (tests, docs, ui); every other lane reads as *Any work*. Lanes saved before *Scope* existed read with an empty scope.
@@ -123,7 +123,7 @@ Expected bands for the demo items (default settings: Agent-ready ≥ 80, Ready w
 - **Blind voting.** Votes are stored per round in Forge storage. Until reveal, the server never returns other people's vote values.
 - **Fail closed.** Missing or unreadable data never routes work to an agent: an unscored item is treated as risky, unreadable run or review data shows as *Needs attention*, and an unknown relay status is never read as completed. The hand-off gates (finalize, brief, dispatch) always re-score AI-Fit and never trust the stored `next.aifit.result`. A decision property that can't be updated stops a reopen or a clear, so the panel and the property never disagree.
 - **Permissions.** Anything a person does runs `asUser()` and checks permissions: editing needs Edit permission, settings need a Jira admin. Task Poker and the AI-Fit panel cache a permission check for up to 60 seconds per user and work item. Only background jobs run as the app. Stored contracts are versioned and old shapes still read.
-- **Runs, verdicts and hand-offs are kept by the app.** Work item properties can be written through the Jira REST API by anyone with Edit permission, so the app keeps its own copy of agent runs, review verdicts and the hand-off marker in Forge storage and reads that copy everywhere: the panels, the brief, the board, Rovo and the delivery stats. The properties are only the JQL index and are rewritten from the copy on every save. Data that exists only in a property shows as unverified and counts for nothing (a hand-off marker puts the card in Needs attention); a Jira admin can adopt what was stored before this change once, in AI-Fit settings (Next).
+- **Runs, verdicts and hand-offs are kept by the app.** Work item properties can be written through the Jira REST API by anyone with Edit permission, so the app keeps its own copy of agent runs, review verdicts and the hand-off marker in Forge storage and reads that copy everywhere: the panels, the brief, the board, Rovo and the delivery stats. The properties are only the JQL index and are rewritten from the copy on every save. Data that exists only in a property shows as unverified and counts for nothing (a hand-off marker puts the card in Needs attention); a Jira admin can adopt what was stored before this change once, in Agent Delivery Loop settings (Next).
 - **AI-Fit at the gates.** The hand-off gates re-score AI-Fit instead of trusting `next.aifit.result`.
 - **Runs on Atlassian.** No external egress; all data stays in Jira and Forge storage.
 

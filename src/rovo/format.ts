@@ -23,7 +23,7 @@ export type Group = 'ready' | 'quickWin' | 'keepHuman' | 'unscored' | 'needsWork
 /** A quick win is a "Ready with gaps" item at most this many gaps away from Agent-ready. */
 export const QUICK_WIN_MAX_GAPS = 2;
 
-const TIER = { small: 'S', medium: 'M', large: 'L' } as const;
+const TIER = { small: 'Small', medium: 'Medium', large: 'Large' } as const;
 const tokens = (n: number) => (n >= 1_000_000 ? `${n / 1_000_000}M` : `${Math.round(n / 1000)}k`);
 
 export function decisionText(d: DecisionProperty | null, laneState?: LaneState | null): string {
@@ -31,10 +31,11 @@ export function decisionText(d: DecisionProperty | null, laneState?: LaneState |
   if (d.status !== 'decided') return 'Task Poker vote in progress';
   const who = d.option === 'human' ? 'Human' : d.option === 'agent' ? 'Agent' : 'Hybrid';
   if (d.option === 'human') return `team decided: Human (${d.consensusPct}% consensus)`;
-  const params = `${d.modelTier ? TIER[d.modelTier] : '?'} model, ≤ ${tokens(d.tokenBudget)} tokens, ${d.iterationLimit} iterations, ${
+  const params = `${d.modelTier ? `${TIER[d.modelTier]} model tier` : 'model tier not set'}, ≤ ${tokens(d.tokenBudget)} tokens, ${d.iterationLimit} iterations, ${
     d.reviewer === 'agent' ? 'AI review' : 'human review'
   }`;
-  const lane = d.lane ? `, ${d.lane} lane` : '';
+  // The lane's name from current settings when it still exists, else its stored key.
+  const lane = d.lane ? `, ${laneState?.lane?.name ?? d.lane} lane` : '';
   const hold = laneState && !isRoutable(laneState.status) && laneState.reason ? `. Not ready to hand off: ${laneState.reason}` : '';
   return `team decided: ${who}${lane} (${params}; ${d.consensusPct}% consensus)${hold}`;
 }
@@ -58,7 +59,7 @@ export function groupOf(c: Candidate): Group {
   if (r.band === 'agent') return openBlockers(r).length ? 'needsWork' : 'ready';
   // Only "Ready with gaps" items a fix or two from Agent-ready are quick (a 52 with 5 gaps is not).
   if (r.band === 'hybrid' && r.gaps.length > 0 && r.gaps.length <= QUICK_WIN_MAX_GAPS && r.projectedScore >= 80) return 'quickWin';
-  // Keep human is a decision (Task Poker or a risk cap), never a low score: a low score needs refinement.
+  // Human-led is a decision (Task Poker or a risk cap), never a low score: a low score needs refinement.
   return 'needsWork';
 }
 
@@ -77,14 +78,14 @@ export function readinessText(key: string, r: StoredResult | null): string {
     }
     lines.push(`Projected score after the fixes: ${r.projectedScore}.`);
   }
-  lines.push(`Scored ${r.scoredAt}, rubric ${rubricLabel(r.rubricVersion)}.`);
+  lines.push(`Scored ${r.scoredAt.slice(0, 10)}, rubric ${rubricLabel(r.rubricVersion)}.`);
   return lines.join('\n');
 }
 
 const GROUP_TITLE: Record<Group, string> = {
   ready: 'Ready for an agent',
   quickWin: 'Quick wins (fix the gaps first)',
-  keepHuman: 'Keep human',
+  keepHuman: 'Human-led',
   needsWork: 'Needs refinement',
   unscored: 'Not scored yet',
   inDelivery: 'In delivery (handed off to an agent)',

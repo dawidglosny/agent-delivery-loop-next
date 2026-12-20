@@ -110,7 +110,7 @@ const ScoredView = ({
     <Stack space="space.200">
       <Inline spread="space-between" alignBlock="start">
         <Stack space="space.050">
-          <Heading size="small">Ticket readiness for AI agents</Heading>
+          <Heading size="small">Work item readiness for AI agents</Heading>
           <Text size="small" color="color.text.subtle">
             {`Scored ${relativeTime(r.scoredAt)} · Rubric ${rubricLabel(r.rubricVersion)} · 5 criteria`}
           </Text>
@@ -127,7 +127,7 @@ const ScoredView = ({
           <Lozenge appearance={BAND_APPEARANCE[r.band]} isBold>
             {BAND_LABEL[r.band]}
           </Lozenge>
-          {r.bandCapped && <Lozenge appearance="removed">Band capped by risk</Lozenge>}
+          {r.bandCapped && <Lozenge appearance="removed">Capped by risk</Lozenge>}
         </Inline>
         {riskNote(c5?.domains ?? [], r.bandCapped) && (
           <Text size="small" color="color.text.subtle">{riskNote(c5?.domains ?? [], r.bandCapped)}</Text>
@@ -295,7 +295,7 @@ const App = () => {
 
   if (res.data.state === 'notApplicable') {
     return (
-      <Text>{`AI-Fit doesn't score ${res.data.issueTypeName || 'these'} work items. Change this in AI-Fit settings.`}</Text>
+      <Text>{`AI-Fit doesn't score ${res.data.issueTypeName || 'these'} work items. Change this in Agent Delivery Loop settings.`}</Text>
     );
   }
 

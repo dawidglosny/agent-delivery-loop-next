@@ -127,7 +127,7 @@ export function gapCopy(g: Gap): { title: string; description: string } {
       return {
         title: 'No reference links (spec, docs or a related work item)',
         description:
-          'Link the spec or docs, or add a "relates to" link. A design link counts as the design (C3.4), a "blocks" link as a dependency (C4).',
+          'Link the spec or docs, or add a "relates to" link. A design link counts as the design, a "blocks" link as a dependency.',
       };
     case 'C3.4':
       return { title: 'No design or Figma link', description: 'Link a design so UI work follows the design system.' };

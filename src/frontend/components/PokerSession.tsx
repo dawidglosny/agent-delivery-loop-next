@@ -141,7 +141,7 @@ export const PokerSession = () => {
     call,
     header: (
       <Stack space="space.100">
-        <Heading size="small">Delegate this work to a human, an agent or both?</Heading>
+        <Heading size="small">{s.state === 'DECIDED' ? 'Decided: hand off, run and review' : 'Delegate this work to a human, an agent or both?'}</Heading>
         <ReadinessLine r={v.readiness} note={v.readinessNote} />
       </Stack>
     ),

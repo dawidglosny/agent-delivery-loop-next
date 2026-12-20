@@ -44,7 +44,7 @@ describe('why the AI-Fit score is missing', () => {
 
   it('a work type AI-Fit skips: says so by name, never "not scored yet", and names the admin setting', () => {
     const note = missingScoreNote('notApplicable', 'Epic');
-    expect(note).toBe("AI-Fit doesn't score Epic work items, so there is no score to delegate on. A Jira admin can enable the type in AI-Fit settings (Next).");
+    expect(note).toBe("AI-Fit doesn't score Epic work items, so there is no score to delegate on. A Jira admin can enable the type in Agent Delivery Loop settings (Next).");
     expect(note).not.toMatch(/not been scored yet|Score … unscored/);
     expect(missingScoreNote('notApplicable')).toMatch(/^AI-Fit doesn't score this work type/);
   });

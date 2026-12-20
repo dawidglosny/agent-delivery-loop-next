@@ -1,4 +1,4 @@
-// Admin page resolvers: AI-Fit settings (spec §8) and demo work items (IA-FR-23).
+// Admin page resolvers: Agent Delivery Loop settings (spec §8) and demo work items (IA-FR-23).
 import { adoptLedger } from '../ledger/service';
 import type Resolver from '@forge/resolver';
 import { coerceLane } from '../aifit/engine/lanes';

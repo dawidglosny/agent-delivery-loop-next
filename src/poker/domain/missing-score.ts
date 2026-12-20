@@ -19,7 +19,7 @@ export function classifyMissingScore(content: Pick<IssueInputs, 'descriptionAdf'
 export function missingScoreNote(kind: MissingScore, issueType?: string): string {
   switch (kind) {
     case 'notApplicable':
-      return `AI-Fit doesn't score ${issueType ? `${issueType} work items` : 'this work type'}, so there is no score to delegate on. A Jira admin can enable the type in AI-Fit settings (Next).`;
+      return `AI-Fit doesn't score ${issueType ? `${issueType} work items` : 'this work type'}, so there is no score to delegate on. A Jira admin can enable the type in Agent Delivery Loop settings (Next).`;
     case 'empty':
       return 'No AI-Fit score yet. Add a description and acceptance criteria first.';
     case 'unscored':
