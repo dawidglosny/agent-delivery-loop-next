@@ -1,21 +1,29 @@
 import { defineConfig } from 'vitest/config';
 
+// Coverage gates on the pure modules: the scoring engine and every domain layer (no Forge imports).
+const gated = {
+  'src/aifit/engine/**': 95,
+  'src/poker/domain/**': 90,
+  'src/run/domain.ts': 95,
+  'src/run/relay.ts': 95,
+  'src/review/domain.ts': 95,
+  'src/board/domain.ts': 95,
+  'src/dispatch/domain.ts': 95,
+  'src/brief/domain.ts': 95,
+  'src/outcome/domain.ts': 95,
+  'src/outcome/lanes.ts': 95,
+  'src/rovo/format.ts': 95,
+  'src/ledger/domain.ts': 95,
+  'src/shared/index-date.ts': 95,
+  'src/aifit/score-index.ts': 95,
+};
+
 export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     coverage: {
-      include: ['src/aifit/engine/**', 'src/poker/domain/**', 'src/run/domain.ts', 'src/review/domain.ts', 'src/board/domain.ts', 'src/dispatch/domain.ts', 'src/run/relay.ts', 'src/aifit/engine/paths.ts', 'src/poker/domain/fit.ts'],
-      thresholds: {
-        'src/aifit/engine/**': { lines: 95 },
-        'src/poker/domain/**': { lines: 90 },
-        'src/run/domain.ts': { lines: 95 },
-        'src/review/domain.ts': { lines: 95 },
-        'src/board/domain.ts': { lines: 95 },
-        'src/dispatch/domain.ts': { lines: 95 },
-        'src/run/relay.ts': { lines: 95 },
-        'src/aifit/engine/paths.ts': { lines: 95 },
-        'src/poker/domain/fit.ts': { lines: 95 },
-      },
+      include: Object.keys(gated),
+      thresholds: Object.fromEntries(Object.entries(gated).map(([glob, lines]) => [glob, { lines }])),
     },
   },
 });

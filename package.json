@@ -1,8 +1,8 @@
 {
-  "name": "agent-delivery-loop",
+  "name": "agent-delivery-loop-next",
   "version": "0.1.0",
   "private": true,
-  "description": "Forge app for Jira: AI-Fit readiness scoring, team delegation vote and a Rovo delegation advisor (Codegeist 2026)",
+  "description": "Agent Delivery Loop Next: Forge app for Jira that scores readiness, decides delegation to AI agents, and tracks runs, review sign-off and outcomes (post-Codegeist line)",
   "license": "UNLICENSED",
   "scripts": {
     "test": "vitest run",
