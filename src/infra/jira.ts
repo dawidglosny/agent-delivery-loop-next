@@ -100,7 +100,7 @@ export const jira = {
     return (r?.issues ?? []).map((i) => String(i.id));
   },
 
-  /** Permissions of the current user on one issue. */
+  /** A global permission of the current user, such as ADMINISTER (Jira admin). */
   async hasGlobalPermission(permission: string): Promise<boolean> {
     const r = await call<{ permissions: Record<string, { havePermission: boolean }> }>(
       'user',
@@ -122,6 +122,50 @@ export const jira = {
       'user',
       route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes`,
     ).then((r) => r?.issueTypes ?? r?.values ?? []),
+
+  /** Status changes of a work item, oldest first: ISO time and the status ids (at most 20 pages of 100). */
+  async statusChanges(as: As, issueId: string): Promise<{ at: string; to: string }[]> {
+    const out: { at: string; to: string }[] = [];
+    for (let page = 0, startAt = 0; page < 20; page++) {
+      const r = await call<{ values?: { created?: string; items?: { fieldId?: string; field?: string; to?: string | null }[] }[]; isLast?: boolean }>(
+        as,
+        route`/rest/api/3/issue/${issueId}/changelog?startAt=${String(startAt)}&maxResults=100`,
+      );
+      const values = r?.values ?? [];
+      for (const v of values) {
+        const at = v.created ? new Date(v.created) : null;
+        if (!at || Number.isNaN(at.getTime())) continue;
+        for (const i of v.items ?? []) {
+          if ((i.fieldId ?? i.field) === 'status' && i.to) out.push({ at: at.toISOString(), to: String(i.to) });
+        }
+      }
+      if (r?.isLast !== false || values.length === 0) break;
+      startAt += values.length;
+    }
+    return out;
+  },
+
+  /**
+   * Times the description changed after `sinceIso`, from the newest changelog page (up to 50 entries).
+   * Used after appending criteria to notice an edit that may have overwritten them.
+   */
+  async descriptionEditsSince(as: As, issueId: string, sinceIso: string): Promise<string[]> {
+    type Page = { values?: { created?: string; items?: { fieldId?: string; field?: string }[] }[]; total?: number };
+    const head = await call<Page>(as, route`/rest/api/3/issue/${issueId}/changelog?maxResults=1`);
+    const startAt = Math.max(0, (head?.total ?? 0) - 50);
+    const r = await call<Page>(as, route`/rest/api/3/issue/${issueId}/changelog?startAt=${String(startAt)}&maxResults=50`);
+    const since = Date.parse(sinceIso);
+    return (r?.values ?? [])
+      .filter((v) => v.created && Date.parse(v.created) > since)
+      .filter((v) => (v.items ?? []).some((i) => (i.fieldId ?? i.field) === 'description'))
+      .map((v) => v.created as string);
+  },
+
+  /** Ids of every status in the Done category. */
+  async doneStatusIds(as: As): Promise<Set<string>> {
+    const r = await call<{ id?: string; statusCategory?: { key?: string } }[]>(as, route`/rest/api/3/status`);
+    return new Set((r ?? []).filter((x) => x.statusCategory?.key === 'done' && x.id).map((x) => String(x.id)));
+  },
 
   async myPermissions(issueId: string, permissions: string[]): Promise<Record<string, boolean>> {
     const r = await call<{ permissions: Record<string, { havePermission: boolean }> }>(
