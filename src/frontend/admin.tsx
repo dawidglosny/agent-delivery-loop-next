@@ -69,15 +69,22 @@ const App = () => {
   const [busy, setBusy] = useState(false);
   const [demoProject, setDemoProject] = useState<string | null>(null);
   const [demo, setDemo] = useState<{ ok: boolean; text: string } | null>(null);
+  const [adopt, setAdopt] = useState<{ ok: boolean; text: string } | null>(null);
+  // The domains field keeps what the admin typed; it is split into domains for the draft. Null: show the saved list.
+  const [domainsText, setDomainsText] = useState<string | null>(null);
 
   useEffect(() => {
     void (async () => {
-      const r = (await invoke('admin.get')) as Envelope<AdminView>;
-      if (r.ok) {
-        setView(r.data);
-        setDraft(toDraft(r.data));
-        setDemoProject(r.data.projects[0]?.key ?? null);
-      } else setError(r.error);
+      try {
+        const r = (await invoke('admin.get')) as Envelope<AdminView>;
+        if (r.ok) {
+          setView(r.data);
+          setDraft(toDraft(r.data));
+          setDemoProject(r.data.projects[0]?.key ?? null);
+        } else setError(r.error);
+      } catch {
+        setError({ message: "Couldn't load the settings. Reload the page to retry." });
+      }
     })();
   }, []);
 
@@ -100,29 +107,63 @@ const App = () => {
   const save = async () => {
     setBusy(true);
     setError(null);
-    const r = (await invoke('admin.save', { draft })) as Envelope<AdminView & { bumped: boolean }>;
-    setBusy(false);
-    if (!r.ok) return setError(r.error);
-    setView(r.data);
-    setDraft(toDraft(r.data));
-    setSaved(
-      r.data.bumped
-        ? `Saved. Scoring changed, so rubric version ${r.data.settings.rubricVersion} applies; work items are re-scored when they are next opened or edited.`
-        : 'Saved.',
-    );
+    try {
+      const r = (await invoke('admin.save', { draft })) as Envelope<AdminView & { bumped: boolean }>;
+      if (!r.ok) return setError(r.error);
+      setView(r.data);
+      setDraft(toDraft(r.data));
+      setDomainsText(null);
+      setSaved(
+        r.data.bumped
+          ? `Saved. Scoring changed, so rubric version ${r.data.settings.rubricVersion} applies; work items are re-scored when they are next opened or edited.`
+          : 'Saved.',
+      );
+    } catch {
+      setError({ message: "Couldn't save the settings. Nothing was changed. Retry." });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const createDemo = async () => {
     if (!demoProject) return;
     setBusy(true);
     setDemo(null);
-    const r = (await invoke('admin.createDemo', { projectKey: demoProject })) as Envelope<{ keys: string[] }>;
-    setBusy(false);
-    setDemo(
-      r.ok
-        ? { ok: true, text: `Created ${r.data.keys.join(', ')}. They are scored in the background within a few seconds.` }
-        : { ok: false, text: r.error.message },
-    );
+    try {
+      const r = (await invoke('admin.createDemo', { projectKey: demoProject })) as Envelope<{ keys: string[] }>;
+      setDemo(
+        r.ok
+          ? { ok: true, text: `Created ${r.data.keys.join(', ')}. They are scored in the background within a few seconds.` }
+          : { ok: false, text: r.error.message },
+      );
+    } catch {
+      // The request may have reached Jira, so say where to look before retrying.
+      setDemo({ ok: false, text: "Couldn't confirm the demo work items. Check the project for items labelled demo-adl before retrying." });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const adoptLedger = async () => {
+    setBusy(true);
+    setAdopt(null);
+    try {
+      const r = (await invoke('admin.adoptLedger')) as Envelope<{ adopted: number; alreadyStored: number; unreadable: number; truncated: boolean }>;
+      setAdopt(
+        r.ok
+          ? {
+              ok: true,
+              text:
+                `Adopted ${r.data.adopted} stored value(s); ${r.data.alreadyStored} already verified; ${r.data.unreadable} unreadable and left out.` +
+                (r.data.truncated ? ' More work items have runs: run it again.' : ''),
+            }
+          : { ok: false, text: r.error.message },
+      );
+    } catch {
+      setAdopt({ ok: false, text: "Couldn't confirm the adoption. Running it again is safe: verified data is never replaced." });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const fieldErr = (f: string) => (error?.field?.startsWith(f) ? <ErrorMessage>{error.message}</ErrorMessage> : null);
@@ -184,7 +225,8 @@ const App = () => {
         <Stack space="space.200">
           <Heading size="small">Work items and fields</Heading>
           <Stack space="space.050">
-            <Label labelFor="types">Scored work item types</Label>
+            {/* CheckboxGroup takes no id, so a Label would point at nothing; each checkbox has its own label. */}
+            <Text weight="medium">Scored work item types</Text>
             <CheckboxGroup
               name="types"
               options={ISSUE_TYPES.map((t) => ({ label: t, value: t }))}
@@ -226,8 +268,12 @@ const App = () => {
             <Label labelFor="domains">Design link domains</Label>
             <Textfield
               id="domains"
-              value={draft.designDomains.join(', ')}
-              onChange={(e) => set({ designDomains: String(e.target.value ?? '').split(',') })}
+              value={domainsText ?? draft.designDomains.join(', ')}
+              onChange={(e) => {
+                const text = String(e.target.value ?? '');
+                setDomainsText(text);
+                set({ designDomains: text.split(',').map((d) => d.trim()).filter(Boolean) });
+              }}
             />
             <HelperMessage>Comma-separated, for example figma.com, www.figma.com</HelperMessage>
             {fieldErr('designDomains')}
@@ -287,6 +333,29 @@ const App = () => {
           {demo && (
             <SectionMessage appearance={demo.ok ? 'success' : 'error'}>
               <Text>{demo.text}</Text>
+            </SectionMessage>
+          )}
+        </Stack>
+      </Box>
+
+      <Box xcss={section}>
+        <Stack space="space.200">
+          <Heading size="small">Verified agent runs, reviews and hand-offs</Heading>
+          <Text>
+            The app keeps its own copy of agent runs, review verdicts and hand-off markers, because work item properties can be
+            edited through the Jira REST API by anyone with edit permission. Runs and verdicts without a copy are shown as
+            unverified and do not count for review sign-off or rework; a hand-off without a copy puts the card in Needs attention.
+            Adopt trusts the runs, verdicts and hand-offs stored on work items now, once, where there is no copy yet. Do this only
+            if nobody has edited them outside the app.
+          </Text>
+          <Inline space="space.100">
+            <Button onClick={() => void adoptLedger()} isDisabled={busy}>
+              Adopt existing runs, reviews and hand-offs
+            </Button>
+          </Inline>
+          {adopt && (
+            <SectionMessage appearance={adopt.ok ? 'success' : 'error'}>
+              <Text>{adopt.text}</Text>
             </SectionMessage>
           )}
         </Stack>

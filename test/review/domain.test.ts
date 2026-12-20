@@ -203,7 +203,9 @@ describe('appendReview and readReviews', () => {
     expect(readReviews({ schemaVersion: 2, reviews: [] })).toEqual({ ok: false });
     const stored = appendReview([], review('v1'));
     expect(readReviews(JSON.parse(JSON.stringify(stored)))).toEqual({ ok: true, reviews: stored.reviews });
-    expect(readReviews({ schemaVersion: 1, reviews: [{ id: 'a', runId: 'r', reviewedAt: 't' }, { id: 'no-run' }, 3] })).toEqual({
+    expect(readReviews({ schemaVersion: 1, reviews: [{ id: 'a', runId: 'r', reviewedAt: 't' }, { id: 'no-run' }] })).toEqual({ ok: false });
+    expect(readReviews({ schemaVersion: 1, reviews: [{ id: 'a', runId: 'r', reviewedAt: 't' }, 3] })).toEqual({ ok: false });
+    expect(readReviews({ schemaVersion: 1, reviews: [{ id: 'a', runId: 'r', reviewedAt: 't' }] })).toEqual({
       ok: true,
       reviews: [{ id: 'a', runId: 'r', decidedAt: '', pullRequest: null, verdict: '', note: '', reviewedBy: '', reviewedAt: 't' }],
     });

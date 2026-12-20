@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, scoreIssue } from '../../src/aifit/engine';
 import type { StoredResult } from '../../src/aifit/engine/types';
 import type { DecisionProperty } from '../../src/poker/domain/property';
-import { candidatesText, decisionText, groupOf, readinessText } from '../../src/rovo/format';
+import { candidatesText, decisionText, groupOf, MAX_CANDIDATES, readinessText } from '../../src/rovo/format';
 import { toRow } from '../../src/project/resolvers';
 import { applyDraft } from '../../src/admin/resolvers';
 import * as F from '../aifit/fixtures';
@@ -52,6 +52,28 @@ describe('Rovo grouping (spec delta §6)', () => {
     expect(groupOf({ ...c(perfect), handedOff: true })).toBe('ready');
   });
 
+  it('an open blocker keeps an item off "ready" until the blocking work is done (M6)', () => {
+    const blocked = { ...perfect, gaps: [{ id: 'C4.1' as const, missing: 10, action: null, params: { keys: ['KAN-28'] } }] };
+    expect(groupOf(c(blocked, decision()))).toBe('needsWork');
+    expect(groupOf(c(blocked))).toBe('needsWork');
+    // Already handed off: delivery tracks it, the blocker does not move it back.
+    expect(groupOf({ ...c(blocked, decision()), handedOff: true })).toBe('inDelivery');
+    // A human decision stays human.
+    expect(groupOf(c(blocked, decision({ option: 'human' })))).toBe('keepHuman');
+    const text = candidatesText('KAN', 'open', [{ ...c(blocked, decision()), key: 'KAN-9' }]);
+    expect(text).toContain('blocked by KAN-28 (open): finish the blocking work before handing off');
+    expect(candidatesText('KAN', 'open', [{ ...c(blocked, decision()), handedOff: true }])).not.toContain('blocked by');
+  });
+
+  it('an empty work item needs a description, not a score (QA M3)', () => {
+    const empty = { ...perfect, isEmpty: true };
+    expect(groupOf(c(empty))).toBe('needsWork');
+    expect(readinessText('KAN-1', empty)).toBe('KAN-1: no description and no acceptance criteria, so AI-Fit does not score it. Add both, then ask again.');
+    const text = candidatesText('KAN', 'open', [{ ...c(empty), key: 'KAN-2' }]);
+    expect(text).toContain('KAN-2 "s": no description, not scored');
+    expect(text).not.toContain('AI-Fit 100');
+  });
+
   it('quick wins are Ready with gaps and at most two gaps away (board review)', () => {
     const gap = tp14.gaps[0]!;
     expect(groupOf(c({ ...tp14, gaps: [gap] }))).toBe('quickWin');
@@ -86,6 +108,12 @@ describe('Rovo grouping (spec delta §6)', () => {
     expect(text).toContain('- TP-14 "Registration": AI-Fit 72, 2 gap(s), projected 95; no team decision yet');
     expect(text).toContain('Not scored yet');
     expect(candidatesText('TP', 'active sprint', [])).toBe('No open work items found in TP (active sprint).');
+  });
+
+  it('says when the list may be cut at the search limit', () => {
+    const many = Array.from({ length: MAX_CANDIDATES }, (_, i) => ({ key: `TP-${i + 1}`, summary: 'x', readiness: null, decision: null }));
+    expect(candidatesText('TP', 'all open work items', many)).toMatch(/^Showing the first 50 open work items in TP .*there may be more\./);
+    expect(candidatesText('TP', 'all open work items', many.slice(1))).toMatch(/^49 open work items in TP/);
   });
 });
 

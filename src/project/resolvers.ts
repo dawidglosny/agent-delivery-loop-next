@@ -1,8 +1,12 @@
 // Project page list (IA-FR-11): open work items with AI-Fit readiness and the team decision.
 import type Resolver from '@forge/resolver';
 import { RESULT_PROPERTY_KEY } from '../aifit/inputs';
-import type { Band, StoredResult } from '../aifit/engine/types';
+import type { Band, RiskDomain, StoredResult } from '../aifit/engine/types';
 import { enqueue } from '../aifit/jobs';
+import { trustSearch } from '../ledger/service';
+import { UNVERIFIED_TEXT } from '../ledger/domain';
+import { effectiveRubricVersion } from '../aifit/engine/settings';
+import { countedScore, indexCurrent } from '../aifit/score-index';
 import { DECISION_PROPERTY_KEY, type DecisionProperty } from '../poker/domain/property';
 import { decisionLaneState, laneRiskWarning, toGuardReadiness, toLaneRef, type LaneRef, type LaneStatus } from '../poker/domain/lanes';
 import { groupOf, type Group } from '../rovo/format';
@@ -23,9 +27,16 @@ export type ProjectRow = {
   summary: string;
   issueType: string;
   status: string;
+  /** Null when not scored, or when the work item is empty (QA M3: its points are not a score). */
   score: number | null;
   band: Band | null;
+  /** No description and no acceptance criteria: the board shows "No description", not a score. */
+  empty: boolean;
   bandCapped: boolean;
+  /** Why the band is capped: the sensitive domains AI-Fit found. Empty when not capped. */
+  capDomains: RiskDomain[];
+  /** Scored with an older rubric: the board marks it, and "Score" re-scores it (QA M7). */
+  stale: boolean;
   gapCount: number;
   projectedScore: number | null;
   decision: Pick<DecisionProperty, 'status' | 'option' | 'modelTier' | 'reviewer' | 'consensusPct' | 'lane'> | null;
@@ -40,6 +51,8 @@ export type ProjectRow = {
 
 export type ProjectView = {
   projectKey: string;
+  /** The admin's band thresholds, for the board's legend. */
+  thresholds: { agent: number; hybrid: number };
   rows: ProjectRow[];
   truncated: boolean;
   /** Null when the outcome search failed; the board still shows the rows. */
@@ -63,7 +76,8 @@ const DONE_LIMIT = 50;
 const PROPS = [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY, RUNS_PROPERTY_KEY, REVIEWS_PROPERTY_KEY, OUTCOME_PROPERTY_KEY];
 
 /** `handedOff`: the Agent work tab has the item past "To hand off" (see handedOffIds). */
-export function toRow(i: SearchIssue, lanes: LaneRef[] = [], handedOff = false): ProjectRow {
+/** `rubricVersion`: the current effective rubric version; null skips the stale check. */
+export function toRow(i: SearchIssue, lanes: LaneRef[] = [], handedOff = false, rubricVersion: number | null = null): ProjectRow {
   const r = (i.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null;
   const d = (i.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null;
   const summary = i.fields?.summary ?? '';
@@ -74,11 +88,15 @@ export function toRow(i: SearchIssue, lanes: LaneRef[] = [], handedOff = false):
     summary,
     issueType: i.fields?.issuetype?.name ?? '',
     status: i.fields?.status?.name ?? '',
-    score: r?.score ?? null,
-    band: r?.band ?? null,
+    score: countedScore(r),
+    band: r && !r.isEmpty ? r.band : null,
+    empty: !!r?.isEmpty,
     bandCapped: r?.bandCapped ?? false,
+    // An older rubric, or no JQL copy yet (saved before it existed): "Re-score outdated" rewrites it.
+    stale: r !== null && rubricVersion !== null && (r.rubricVersion !== rubricVersion || !indexCurrent(r)),
+    capDomains: r?.bandCapped ? [...new Set(r.criteria.flatMap((c) => c.domains ?? []))] : [],
     gapCount: r?.gaps.length ?? 0,
-    projectedScore: r?.projectedScore ?? null,
+    projectedScore: r && !r.isEmpty ? r.projectedScore : null,
     decision: d
       ? { status: d.status, option: d.option, modelTier: d.modelTier, reviewer: d.reviewer, consensusPct: d.consensusPct, lane: d.lane ?? null }
       : null,
@@ -92,6 +110,9 @@ export function toRow(i: SearchIssue, lanes: LaneRef[] = [], handedOff = false):
 function lastRunOf(raw: unknown, rawReviews: unknown, d: DecisionProperty | null): ProjectRow['lastRun'] {
   if (d?.status !== 'decided') return null;
   const r = readRuns(raw);
+  if (!r.ok && r.unverified) {
+    return { label: 'Run data unverified', appearance: 'moved', review: { label: 'Not counted', appearance: 'default', text: UNVERIFIED_TEXT } };
+  }
   const last = r.ok ? lastRun(r.runs, d.decidedAt) : null;
   if (!last) return null;
   const rv = currentReview(raw, rawReviews, d.decidedAt);
@@ -133,7 +154,7 @@ async function list(projectKey: string): Promise<ProjectView> {
   const lanes = settings.lanes.map(toLaneRef);
   // Two searches with their own limits: Done items never push open ones out of the Work items table.
   const openJql = `project = "${projectKey}" AND statusCategory != Done ORDER BY rank ASC`;
-  const [issues, dispatched, done, outcomes] = await Promise.all([
+  const [rawIssues, dispatched, rawDone, outcomes] = await Promise.all([
     jira.search<SearchIssue>('user', openJql, ['summary', 'issuetype', 'status'], PROPS, LIMIT),
     // Same query and limit, only the marker: a failure fails closed (the board shows Needs attention).
     retry5xx(() => jira.search<SearchIssue>('user', openJql, ['summary'], [DISPATCH_PROPERTY_KEY], LIMIT)).catch((e) => {
@@ -157,9 +178,18 @@ async function list(projectKey: string): Promise<ProjectView> {
       return null;
     }),
   ]);
+  // Runs and verdicts come from the app's stored copy; a property without one does not count.
+  // So does the hand-off marker: one written outside the app reads as unreadable (Needs attention).
+  const [issues, done, trustedMarkers] = await Promise.all([
+    trustSearch(rawIssues),
+    rawDone ? trustSearch(rawDone) : null,
+    dispatched ? trustSearch(dispatched, ['dispatch']) : null,
+  ]);
   // Missing dispatch data reads as unreadable (not as "never dispatched"), so no card claims Ready on a guess.
   const markers = new Map<string, unknown>(
-    dispatched ? dispatched.map((i) => [String(i.id), i.properties?.[DISPATCH_PROPERTY_KEY]]) : issues.map((i) => [String(i.id), 'unavailable']),
+    trustedMarkers
+      ? trustedMarkers.map((i) => [String(i.id), i.properties?.[DISPATCH_PROPERTY_KEY]])
+      : issues.map((i) => [String(i.id), 'unavailable']),
   );
   const now = Date.now();
   const openInputs = issues.map((i) => boardInput(i, false, markers));
@@ -167,7 +197,8 @@ async function list(projectKey: string): Promise<ProjectView> {
   const handedOff = handedOffIds(openInputs, lanes, now);
   return {
     projectKey,
-    rows: issues.map((i) => toRow(i, lanes, handedOff.has(String(i.id)))),
+    thresholds: settings.thresholds,
+    rows: issues.map((i) => toRow(i, lanes, handedOff.has(String(i.id)), effectiveRubricVersion(settings))),
     truncated: issues.length >= LIMIT,
     outcomes,
     board: { ...board, landedTruncated: (done?.length ?? 0) >= DONE_LIMIT, landedUnavailable: done === null, dispatchUnavailable: dispatched === null },
@@ -201,7 +232,8 @@ export function registerProjectResolvers(resolver: Resolver) {
     }
     try {
       const view = await list(key);
-      const missing = view.rows.filter((r) => r.score === null).map((r) => ({ kind: 'rescore' as const, issueId: r.id }));
+      // Unscored items, and items scored with an older rubric (they show a stale score until then).
+      const missing = view.rows.filter((r) => (r.score === null && !r.empty) || r.stale).map((r) => ({ kind: 'rescore' as const, issueId: r.id }));
       await enqueue(missing);
       console.log(JSON.stringify({ fn: 'project.scoreMissing', queued: missing.length, code: 'OK' }));
       return { ok: true as const, data: { queued: missing.length } };

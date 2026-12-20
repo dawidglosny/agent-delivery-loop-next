@@ -230,6 +230,22 @@ describe('appendRun', () => {
     expect(appendRun([mine], theirs).runs).toHaveLength(2);
   });
 
+  it('never rewrites a run that already has a verdict: the save becomes a new run', () => {
+    const mine = run(1);
+    const edited = run(1, { summary: 'changed after approval' });
+    const claimed = claimId([mine], edited, 'fresh-id', new Set(['run-1']));
+    expect(claimed.id).toBe('fresh-id');
+    expect(appendRun([mine], claimed).runs.map((r) => r.id)).toEqual(['run-1', 'fresh-id']);
+    // Verdicts on other runs do not lock this one.
+    expect(claimId([mine], edited, 'fresh-id', new Set(['run-9'])).id).toBe('run-1');
+  });
+
+  it('locks every stored run when the verdicts could not be read (fail closed)', () => {
+    expect(claimId([run(1)], run(1, { status: 'failed' }), 'fresh-id', null).id).toBe('fresh-id');
+    // A brand-new id is still saved as is.
+    expect(claimId([run(1)], run(2), 'fresh-id', null).id).toBe('run-2');
+  });
+
   it('drops the oldest runs until maximum-size runs fit the property budget', () => {
     let runs: Run[] = [];
     for (let i = 1; i <= MAX_RUNS; i++) {
@@ -261,8 +277,11 @@ describe('readRuns (stored data)', () => {
     expect(readRuns(JSON.parse(JSON.stringify(stored)))).toEqual({ ok: true, runs: stored.runs });
     const odd = readRuns({
       schemaVersion: 1,
-      runs: [{ id: 'a', recordedAt: 't', status: 'paused', gates: [{ name: 'g' }, { result: 'pass' }], files: ['a', 1] }, { id: 'no-date' }, 5],
+      runs: [{ id: 'a', recordedAt: 't', status: 'paused', gates: [{ name: 'g' }, { result: 'pass' }], files: ['a', 1] }],
     });
+    // An entry without an id or time, or not an object, makes the value unreadable: a save would drop it.
+    expect(readRuns({ schemaVersion: 1, runs: [{ id: 'a', recordedAt: 't' }, { id: 'no-date' }] })).toEqual({ ok: false });
+    expect(readRuns({ schemaVersion: 1, runs: [{ id: 'a', recordedAt: 't' }, 5] })).toEqual({ ok: false });
     expect(odd).toEqual({
       ok: true,
       runs: [

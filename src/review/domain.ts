@@ -106,20 +106,24 @@ export function appendReview(existing: Review[], review: Review): ReviewsPropert
   return build(reviews);
 }
 
-export type ReadReviews = { ok: true; reviews: Review[] } | { ok: false };
+/** `unverified`: the verdicts have no stored copy in the app (see ledger/domain): nothing counts. */
+export type ReadReviews = { ok: true; reviews: Review[] } | { ok: false; unverified?: true };
 
 /** Missing → no reviews. A newer schema or an unreadable value → not ok (reviewing is turned off). */
 export function readReviews(raw: unknown): ReadReviews {
   if (raw === undefined || raw === null) return { ok: true, reviews: [] };
   if (typeof raw !== 'object' || Array.isArray(raw)) return { ok: false };
   const p = raw as Record<string, unknown>;
+  if (p.unverified === true) return { ok: false, unverified: true };
   if (typeof p.schemaVersion === 'number' && p.schemaVersion > REVIEWS_SCHEMA_VERSION) return { ok: false };
   if (!Array.isArray(p.reviews)) return { ok: false };
   const reviews: Review[] = [];
   for (const r of p.reviews) {
-    if (!r || typeof r !== 'object') continue;
+    // An unreadable entry makes the whole value unreadable: reviewing is turned off instead of
+    // a save writing the value back without it.
+    if (!r || typeof r !== 'object') return { ok: false };
     const o = r as Record<string, unknown>;
-    if (!str(o.id) || !str(o.runId) || !str(o.reviewedAt)) continue;
+    if (!str(o.id) || !str(o.runId) || !str(o.reviewedAt)) return { ok: false };
     reviews.push({
       id: str(o.id),
       runId: str(o.runId),

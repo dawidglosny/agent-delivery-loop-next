@@ -1,5 +1,7 @@
 // Delivery outcome of a delegated work item: closes the loop from the Task Poker
 // decision to what actually happened. Pure, no Forge imports.
+import { indexDate } from '../shared/index-date';
+import { countedScore } from '../aifit/score-index';
 import type { Band, LaneMode, StoredResult } from '../aifit/engine/types';
 import type { DecisionProperty } from '../poker/domain/property';
 import type { ModelTier, Option, Reviewer } from '../poker/domain/types';
@@ -41,18 +43,11 @@ export type OutcomeInput = {
   now: string;
 };
 
-/**
- * Next outcome after a status change, or null when there is nothing to track
- * (no final decision). Returns `prev` unchanged when the state did not move.
- */
-export function nextOutcome(prev: Outcome | null, input: OutcomeInput): Outcome | null {
-  const d = input.decision;
-  if (!d || d.status !== 'decided') return null;
-
-  const base: Outcome =
-    prev && prev.decidedAt === d.decidedAt
-      ? prev
-      : {
+/** Outcome of `d` before any status change: kept from `prev` when it tracks the same decision. */
+function startOf(prev: Outcome | null, d: DecisionProperty, readiness: StoredResult | null, now: string): Outcome {
+  return prev && prev.decidedAt === d.decidedAt
+    ? prev
+    : {
           schemaVersion: 1,
           decidedAt: d.decidedAt,
           option: d.option,
@@ -60,29 +55,65 @@ export function nextOutcome(prev: Outcome | null, input: OutcomeInput): Outcome 
           reviewer: d.reviewer,
           lane: d.option === 'human' ? null : (d.lane ?? null),
           laneMode: d.option === 'human' ? null : (d.laneMode ?? null),
-          aiFitScore: input.readiness?.score ?? null,
-          aiFitBand: input.readiness?.band ?? null,
+          // An empty work item's points are not a score (QA M3).
+          aiFitScore: countedScore(readiness),
+          aiFitBand: readiness && !readiness.isEmpty ? readiness.band : null,
           state: 'open',
-          trackedAt: input.now,
+          trackedAt: now,
           firstDoneAt: null,
           lastDoneAt: null,
           doneCount: 0,
           reworkCount: 0,
         };
+}
+
+/**
+ * Next outcome after a status change, or null when there is nothing to track
+ * (no final decision). Returns `prev` unchanged when the state did not move.
+ */
+export function nextOutcome(prev: Outcome | null, input: OutcomeInput): Outcome | null {
+  const d = input.decision;
+  if (!d || d.status !== 'decided') return null;
+  const base = startOf(prev, d, input.readiness, input.now);
 
   if (input.done && base.state === 'open') {
     return {
       ...base,
       state: 'done',
       doneCount: base.doneCount + 1,
-      firstDoneAt: base.firstDoneAt ?? input.now,
-      lastDoneAt: input.now,
+      // Indexed as a JQL date (nextAdlFirstDoneAt): to the second.
+      firstDoneAt: base.firstDoneAt ?? indexDate(input.now),
+      lastDoneAt: indexDate(input.now),
     };
   }
   if (!input.done && base.state === 'done') {
     return { ...base, state: 'open', reworkCount: base.reworkCount + 1 };
   }
   return base;
+}
+
+/** One status change from the work item's history: when (ISO), and whether it reached a Done status. */
+export type StatusChange = { at: string; toDone: boolean };
+
+/**
+ * The outcome rebuilt from the work item's status history since the decision. The same history
+ * always gives the same outcome, so jobs that run twice, in parallel or out of order agree, and
+ * a quick Done → In Progress is counted even when both jobs read the later status.
+ * Tracking fields (AI-Fit at start, trackedAt, lane) are kept from `prev` for the same decision.
+ */
+export function outcomeFromHistory(
+  prev: Outcome | null,
+  input: { decision: DecisionProperty | null; readiness: StoredResult | null; changes: StatusChange[]; now: string },
+): Outcome | null {
+  const d = input.decision;
+  if (!d || d.status !== 'decided') return null;
+  const kept = startOf(prev, d, input.readiness, input.now);
+  let o: Outcome = { ...kept, state: 'open', firstDoneAt: null, lastDoneAt: null, doneCount: 0, reworkCount: 0 };
+  // Compared as instants: decidedAt is stored to the second, changes carry milliseconds.
+  const from = Date.parse(d.decidedAt);
+  const since = [...input.changes].filter((c) => Date.parse(c.at) >= from).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  for (const c of since) o = nextOutcome(o, { decision: d, readiness: input.readiness, done: c.toDone, now: c.at })!;
+  return o;
 }
 
 /**

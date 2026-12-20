@@ -19,6 +19,7 @@ import {
 } from './domain';
 import { parsePasted } from './relay';
 import { loadDecision, loadRuns, saveRun } from './service';
+import { UNVERIFIED_TEXT } from '../ledger/domain';
 import { AI_REVIEW_NOTE, latestRun, MAX_NOTE, reviewBlocker, reviewState, type ReviewState } from '../review/domain';
 import { loadReviews } from '../review/service';
 
@@ -81,7 +82,7 @@ export async function buildView(issueId: string, accountId: string): Promise<Age
     canEdit(issueId),
     loadReviews(issueId).catch(() => ({ ok: false as const })),
   ]);
-  if (!stored.ok) return { available: false, text: UNAVAILABLE };
+  if (!stored.ok) return { available: false, text: stored.unverified ? UNVERIFIED_TEXT : UNAVAILABLE };
   const lane = decision?.lane ? (settings.lanes.find((l) => l.key === decision.lane) ?? null) : null;
   const agentWork = decision !== null && decision.option !== 'human';
   const recordNote = !agentWork
@@ -96,7 +97,7 @@ export async function buildView(issueId: string, accountId: string): Promise<Age
   if (reviews.ok) {
     for (const r of stored.runs.filter((x) => x.decidedAt === decidedAt)) states[r.id] = reviewState(r, stored.runs, reviews.reviews, decidedAt);
   }
-  const blocker = !reviews.ok ? REVIEWS_UNAVAILABLE : reviewBlocker({ run: latest, accountId, canEdit: edit });
+  const blocker = !reviews.ok ? ('unverified' in reviews && reviews.unverified ? UNVERIFIED_TEXT : REVIEWS_UNAVAILABLE) : reviewBlocker({ run: latest, accountId, canEdit: edit });
   const review: ReviewPanel = {
     states,
     latestRunId: latest?.id ?? null,
@@ -184,7 +185,8 @@ export function registerRunResolvers(resolver: Resolver) {
       const saved = await saveRun(id, v.value.run);
       if (!saved) {
         log({ fn: 'run.record', code: 'UNREADABLE' });
-        return fail('UNREADABLE', UNAVAILABLE);
+        const stored = await loadRuns(id, 'app').catch(() => null);
+        return fail('UNREADABLE', stored && !stored.ok && stored.unverified ? UNVERIFIED_TEXT : UNAVAILABLE);
       }
       log({ fn: 'run.record', code: 'OK', count: saved.runs.length, dropped: v.value.droppedGates.length });
       return { ok: true as const, data: await buildView(id, ctx.accountId) };

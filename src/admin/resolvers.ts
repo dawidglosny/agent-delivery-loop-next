@@ -1,4 +1,5 @@
 // Admin page resolvers: AI-Fit settings (spec §8) and demo work items (IA-FR-23).
+import { adoptLedger } from '../ledger/service';
 import type Resolver from '@forge/resolver';
 import { coerceLane } from '../aifit/engine/lanes';
 import { nextSettings, validateSettings } from '../aifit/engine/settings';
@@ -84,6 +85,17 @@ const guarded =
   };
 
 export function registerAdminResolvers(resolver: Resolver) {
+  // One-time, explicit: a Jira admin trusts the runs and verdicts stored in properties today.
+  resolver.define(
+    'admin.adoptLedger',
+    guarded('admin.adoptLedger', async (_p, ctx) => {
+      if (!(await takeRateLimit(`adl:adopt:${hashAccount(ctx.accountId ?? '')}`, 30_000))) {
+        return fail('RATE_LIMITED', 'Adoption just ran. Wait a moment.');
+      }
+      return { ok: true as const, data: await adoptLedger() };
+    }),
+  );
+
   resolver.define(
     'admin.get',
     guarded('admin.get', async () => ({ ok: true as const, data: await view() })),

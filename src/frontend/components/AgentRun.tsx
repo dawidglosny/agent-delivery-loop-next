@@ -21,6 +21,7 @@ import {
   Textfield,
   User,
 } from '@forge/react';
+import { localDay } from '../../shared/index-date';
 import { invoke } from '@forge/bridge';
 import type { AgentRunView } from '../../run/resolvers';
 import type { ReviewState, Verdict } from '../../review/domain';
@@ -49,7 +50,7 @@ const RunCard = ({ r, children }: { r: RunView; children?: React.ReactNode }) =>
       <Lozenge appearance={r.appearance} isBold>
         {r.statusLabel}
       </Lozenge>
-      <Text size="small" color="color.text.subtle">{`Recorded on ${r.recordedAt.slice(0, 10)}`}</Text>
+      <Text size="small" color="color.text.subtle">{`Recorded on ${localDay(r.recordedAt)}`}</Text>
     </Inline>
     <Inline space="space.050" alignBlock="center">
       <Text size="small" color="color.text.subtle">
@@ -181,7 +182,7 @@ const ReviewModal = ({
           <Inline space="space.100" alignBlock="center" shouldWrap>
             <Text>Run:</Text>
             <Lozenge appearance={run.appearance}>{run.statusLabel}</Lozenge>
-            <Text size="small" color="color.text.subtle">{`recorded on ${run.recordedAt.slice(0, 10)}`}</Text>
+            <Text size="small" color="color.text.subtle">{`recorded on ${localDay(run.recordedAt)}`}</Text>
           </Inline>
           {run.pullRequest ? (
             <Inline space="space.050" alignBlock="center">
@@ -352,13 +353,17 @@ const RecordModal = ({ view, onClose, onSaved }: { view: Extract<AgentRunView, {
                       isDisabled={busy}
                     />
                   </Stack>
-                  <Textfield
-                    aria-label={`${g.name} evidence`}
-                    placeholder="Evidence (command and result)"
-                    value={g.evidence}
-                    maxLength={L.evidence}
-                    onChange={(e) => setGate(i, { evidence: String(e.target.value ?? '') })}
-                  />
+                  <Stack space="space.025">
+                    {/* UI Kit drops aria-label on Textfield: a real label names the field. */}
+                    <Label labelFor={`run-evidence-${i}`}>{`${g.name} evidence`}</Label>
+                    <Textfield
+                      id={`run-evidence-${i}`}
+                      placeholder="Command and result"
+                      value={g.evidence}
+                      maxLength={L.evidence}
+                      onChange={(e) => setGate(i, { evidence: String(e.target.value ?? '') })}
+                    />
+                  </Stack>
                 </Inline>
               ))}
             </Stack>

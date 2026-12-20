@@ -5,11 +5,12 @@ import { DECISION_PROPERTY_KEY, type DecisionProperty } from '../poker/domain/pr
 import { getReadiness } from '../shared/readiness';
 import { jira, JiraError } from '../infra/jira';
 import { briefFor } from '../brief/service';
-import { candidatesText, decisionText, readinessText, type Candidate } from './format';
+import { candidatesText, decisionText, MAX_CANDIDATES, readinessText, type Candidate } from './format';
 import { decisionLaneState, toLaneRef } from '../poker/domain/lanes';
 import { loadSettings } from '../infra/store';
 import { latestRunText, RUNS_PROPERTY_KEY } from '../run/domain';
 import { currentReview, REVIEWS_PROPERTY_KEY } from '../review/domain';
+import { trustSearch } from '../ledger/service';
 
 const KEY = /^[A-Z][A-Z0-9_]{0,9}-\d{1,9}$/;
 const PROJECT = /^[A-Z][A-Z0-9_]{0,9}$/;
@@ -41,23 +42,25 @@ export async function rovoGetDelegation(payload: { issueKey?: unknown }) {
   const key = normKey(payload?.issueKey);
   if (!KEY.test(key)) return 'Give me a work item key such as TP-14.';
   try {
-    const issue = await jira.getIssue<{ properties?: Record<string, unknown> }>('user', key, ['summary'], [
+    const fetched = await jira.getIssue<{ id: string; properties?: Record<string, unknown> }>('user', key, ['summary'], [
       DECISION_PROPERTY_KEY,
       RESULT_PROPERTY_KEY,
       RUNS_PROPERTY_KEY,
       REVIEWS_PROPERTY_KEY,
     ]);
-    const d = (issue.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null;
-    const r = (issue.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null;
+    // Runs and verdicts come from the app's stored copy (see ledger/domain).
+    const [issue] = await trustSearch([fetched]);
+    const d = (issue!.properties?.[DECISION_PROPERTY_KEY] as DecisionProperty | undefined) ?? null;
+    const r = (issue!.properties?.[RESULT_PROPERTY_KEY] as StoredResult | undefined) ?? null;
     log({ fn: 'rovoGetDelegation', code: d ? 'OK' : 'NO_DECISION' });
     const lanes = (await loadSettings()).lanes.map(toLaneRef);
     const lines = [`${key}: ${decisionText(d, decisionLaneState(d, lanes, r))}.`];
     if (d?.note) lines.push(`Note: ${d.note}`);
     if (d?.status === 'decided') lines.push(`Decided ${d.decidedAt.slice(0, 10)} after ${d.voteCount} vote(s) in round ${d.round}.`);
     if (r) lines.push(`AI-Fit ${r.score}/100 (${r.band}).`);
-    const run = d?.status === 'decided' ? latestRunText(issue.properties?.[RUNS_PROPERTY_KEY], d.decidedAt) : null;
+    const run = d?.status === 'decided' ? latestRunText(issue!.properties?.[RUNS_PROPERTY_KEY], d.decidedAt) : null;
     if (run) lines.push(run);
-    const review = run ? currentReview(issue.properties?.[RUNS_PROPERTY_KEY], issue.properties?.[REVIEWS_PROPERTY_KEY], d!.decidedAt) : null;
+    const review = run ? currentReview(issue!.properties?.[RUNS_PROPERTY_KEY], issue!.properties?.[REVIEWS_PROPERTY_KEY], d!.decidedAt) : null;
     if (review && review.kind !== 'none') lines.push(`Review: ${review.label}. ${review.text}`);
     if (!d) lines.push('Run Task Poker on the work item to record a decision.');
     return lines.join('\n');
@@ -75,7 +78,7 @@ export async function rovoListCandidates(payload: { projectKey?: unknown; sprint
   const base = `project = "${project}" AND statusCategory != Done`;
   const order = ' ORDER BY rank ASC';
   const run = (jql: string) =>
-    jira.search<SearchIssue>('user', jql + order, ['summary'], [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY], 50);
+    jira.search<SearchIssue>('user', jql + order, ['summary'], [RESULT_PROPERTY_KEY, DECISION_PROPERTY_KEY], MAX_CANDIDATES);
   try {
     let scope = 'active sprint';
     let issues: SearchIssue[] = [];

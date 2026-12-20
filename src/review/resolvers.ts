@@ -7,7 +7,8 @@ import { hashAccount, takeRateLimit } from '../infra/store';
 import { buildView } from '../run/resolvers';
 import { loadDecision, loadRuns } from '../run/service';
 import { validateReview } from './domain';
-import { saveReview } from './service';
+import { loadReviews, saveReview } from './service';
+import { UNVERIFIED_TEXT } from '../ledger/domain';
 
 type Ctx = { accountId?: string; extension?: { issue?: { id?: string | number } } };
 
@@ -23,7 +24,7 @@ export function registerReviewResolvers(resolver: Resolver) {
     if (!id || !ctx.accountId) return fail('VALIDATION', 'Open the review from a work item.');
     try {
       const [perms, decision, runs] = await Promise.all([jira.myPermissions(id, ['EDIT_ISSUES']), loadDecision(id), loadRuns(id)]);
-      if (!runs.ok) return fail('UNREADABLE', 'Run history unavailable. Reviewing is off.');
+      if (!runs.ok) return fail('UNREADABLE', runs.unverified ? UNVERIFIED_TEXT : 'Run history unavailable. Reviewing is off.');
       const v = validateReview(payload, {
         decision,
         runs: runs.runs,
@@ -42,7 +43,8 @@ export function registerReviewResolvers(resolver: Resolver) {
       const saved = await saveReview(id, v.value);
       if (!saved) {
         log({ fn: 'review.record', code: 'UNREADABLE' });
-        return fail('UNREADABLE', UNAVAILABLE);
+        const stored = await loadReviews(id, 'app').catch(() => null);
+        return fail('UNREADABLE', stored && !stored.ok && stored.unverified ? UNVERIFIED_TEXT : UNAVAILABLE);
       }
       log({ fn: 'review.record', code: 'OK', verdict: v.value.verdict, count: saved.reviews.length });
       return { ok: true as const, data: await buildView(id, ctx.accountId) };
