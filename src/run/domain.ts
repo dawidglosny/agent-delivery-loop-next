@@ -51,6 +51,7 @@ export function parseSource(v: unknown): RunSource | undefined {
 export function sourceText(s: RunSource | undefined): string | null {
   if (!s) return null;
   if (s.kind === 'delegate-relay') return `Pasted from a delegate-relay v${s.version} result (${s.tool}).`;
+  if (s.kind === 'agent-report') return 'Reported by the agent itself through Rovo or MCP.';
   return "Pasted from another tool's result.";
 }
 
@@ -436,6 +437,8 @@ const LABELS: Record<string, keyof RunDraft | 'checks'> = {
 const LABEL_LINE = /^\s*(?:[-*•]\s*)?(?:\*\*|__)?\s*(status|summary|gates|checks|files touched|files|pull request|pr|open questions|questions)\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*)$/i;
 const GATE_LINE = /^(.*?)\s*(?::|—|–|-|=)\s*(passed|pass|ok|failed|fail|not[\s-]run|skipped)\b[\s:,;.()—–-]*(.*?)\)?$/i;
 
+const GATE_SPLIT = /;\s*(?=[^;]*?(?::|—|–|-|=)\s*(?:passed|pass|ok|failed|fail|not[\s-]run|skipped)\b)/i;
+
 function gateResultOf(word: string): GateResult {
   const w = word.toLowerCase().replace(/\s+/g, '-');
   if (w === 'pass' || w === 'passed' || w === 'ok') return 'pass';
@@ -469,6 +472,8 @@ export function parseReport(input: string, laneGates: string[]): { draft: RunDra
   const status = RUN_STATUSES.find((s) => new RegExp(`\\b${s}\\b`).test(statusText)) ?? '';
 
   const gateLines = [...(sections.gates ?? []), ...(sections.checks ?? [])]
+    // Several gates on one line ("A: pass (…); B: fail") split where the next gate starts.
+    .flatMap((l) => l.split(GATE_SPLIT))
     .map((l) => l.replace(/^[-*•]\s*/, '').replace(/^\[[ xX]\]\s*/, '').trim())
     .filter(Boolean);
   const reported: { name: string; result: GateResult; evidence: string }[] = [];

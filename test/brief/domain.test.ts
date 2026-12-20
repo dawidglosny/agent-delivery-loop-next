@@ -274,7 +274,7 @@ describe('lane-aware brief', () => {
   it('ends with a report-back template for the person who handed off the work', () => {
     const t = text({ decision: tests, lanes, readiness: clean });
     expect(REPORT_STATUSES).toEqual(['completed', 'failed', 'timeout', 'stalled', 'needs-input']);
-    expect(t).toContain('## Report back\nReturn this report to the person who handed off the work; they add it as a comment on KAN-6.');
+    expect(t).toContain('## Report back\nReturn this report to the person who handed off the work; they add it as a comment on KAN-6. If you can call the app\'s report-agent-run tool (Rovo or MCP), send the report there instead.');
     expect(t).toContain('- Status: one of completed | failed | timeout | stalled | needs-input');
     expect(t).toContain('- Gates: each gate above with pass or fail and the evidence (command and result)');
     expect(t).toContain('- Pull request:');

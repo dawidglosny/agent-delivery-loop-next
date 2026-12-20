@@ -90,7 +90,7 @@ function laneSection(lane: Lane | null, tier: string, risk: LaneRisk | null, fit
 function reportSection(key: string, lane: Lane | null): string[] {
   return [
     '## Report back',
-    `Return this report to the person who handed off the work; they add it as a comment on ${key}.`,
+    `Return this report to the person who handed off the work; they add it as a comment on ${key}. If you can call the app's report-agent-run tool (Rovo or MCP), send the report there instead.`,
     `- Status: one of ${REPORT_STATUSES.join(' | ')}`,
     '- Summary: two or three sentences on what changed',
     lane && lane.gates.length

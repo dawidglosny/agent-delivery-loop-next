@@ -1,4 +1,6 @@
-// Rovo actions (spec delta §6). Read-only, run as the user so Jira permissions apply.
+// Rovo actions (spec delta §6). Run as the user so Jira permissions apply. Only report-agent-run
+// writes: it stores the agent's own report as an unverified run, after the user's Edit permission check.
+import { randomUUID } from 'node:crypto';
 import { RESULT_PROPERTY_KEY } from '../aifit/inputs';
 import type { StoredResult } from '../aifit/engine/types';
 import { DECISION_PROPERTY_KEY, type DecisionProperty } from '../poker/domain/property';
@@ -7,7 +9,10 @@ import { jira, JiraError } from '../infra/jira';
 import { briefFor } from '../brief/service';
 import { candidatesText, decisionText, MAX_CANDIDATES, readinessText, type Candidate } from './format';
 import { decisionLaneState, toLaneRef } from '../poker/domain/lanes';
-import { loadSettings } from '../infra/store';
+import { hashAccount, loadSettings, takeRateLimit } from '../infra/store';
+import { canEditIssue } from '../infra/permissions';
+import { loadDecision, saveRun } from '../run/service';
+import { reportedText, runFromAgentReport } from '../run/agent';
 import { latestRunText, RUNS_PROPERTY_KEY } from '../run/domain';
 import { currentReview, REVIEWS_PROPERTY_KEY } from '../review/domain';
 import { trustSearch } from '../ledger/service';
@@ -113,6 +118,64 @@ export async function rovoGetAgentBrief(payload: { issueKey?: unknown }) {
     // Say what unblocks it: without a team decision there is never a brief (fail closed).
     const next = b.reason === 'NO_DECISION' ? ' Open the work item, run Task Poker and finalize an agent or hybrid decision, then ask again.' : '';
     return `${key}: ${b.message}${next}`;
+  } catch (e) {
+    return errorText(e, key);
+  }
+}
+
+/** The caller's account, from the invocation context only (never from inputs the LLM fills in). */
+const accountOf = (context: unknown): string | null => {
+  const c = (context ?? {}) as { principal?: { accountId?: unknown }; accountId?: unknown };
+  const id = c.principal?.accountId ?? c.accountId;
+  return typeof id === 'string' && id ? id : null;
+};
+
+/**
+ * An agent reports its run back (the brief's "Report back" text or a delegate-relay result.json).
+ * Stored as an unverified run recorded as the calling user, so that person can't approve it:
+ * the review stays with another person. Report text is never logged.
+ */
+export async function rovoReportAgentRun(payload: { issueKey?: unknown; report?: unknown }, context?: unknown) {
+  const key = normKey(payload?.issueKey);
+  if (!KEY.test(key)) return 'Give me a work item key such as ABC-123.';
+  const accountId = accountOf(context);
+  if (!accountId) {
+    log({ fn: 'rovoReportAgentRun', code: 'NO_ACCOUNT' });
+    return "I can't tell who is reporting this run, so nothing was recorded.";
+  }
+  if (typeof payload?.report !== 'string' || !payload.report.trim()) {
+    return 'Send the agent\'s "Report back" section (or a delegate-relay result.json) as the report.';
+  }
+  try {
+    const issue = await jira.getIssue<{ id: string }>('user', key, ['summary'], []);
+    const id = String(issue.id);
+    if (!(await canEditIssue(id))) {
+      log({ fn: 'rovoReportAgentRun', code: 'FORBIDDEN' });
+      return `You need edit permission on ${key} to record a run. Nothing was recorded.`;
+    }
+    const [decision, settings] = await Promise.all([loadDecision(id), loadSettings()]);
+    const lane = decision?.lane ? (settings.lanes.find((l) => l.key === decision.lane) ?? null) : null;
+    const r = runFromAgentReport(payload.report, {
+      decision,
+      laneGates: lane?.gates ?? [],
+      id: randomUUID(),
+      recordedBy: accountId,
+      recordedAt: new Date().toISOString(),
+    });
+    if (!r.ok) {
+      log({ fn: 'rovoReportAgentRun', code: decision ? 'VALIDATION' : 'NO_DECISION' });
+      return `${key}: ${r.message} Nothing was recorded.`;
+    }
+    if (!(await takeRateLimit(`run:rl:${id}:${hashAccount(accountId)}`, 10_000))) {
+      return `A run was just recorded on ${key}. Wait a moment before reporting again.`;
+    }
+    const saved = await saveRun(id, r.run);
+    if (!saved) {
+      log({ fn: 'rovoReportAgentRun', code: 'UNREADABLE' });
+      return `${key}: the stored run history can't be read, so nothing was recorded (stored runs are never overwritten).`;
+    }
+    log({ fn: 'rovoReportAgentRun', code: 'OK', status: r.run.status, dropped: r.droppedGates.length });
+    return reportedText(key, lane?.name ?? null, r);
   } catch (e) {
     return errorText(e, key);
   }

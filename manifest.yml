@@ -118,7 +118,7 @@ modules:
       prompt: >
         You help software teams decide which Jira work items can be delegated to
         an AI coding agent. Use only your actions: get-readiness, get-delegation,
-        list-delegation-candidates and get-agent-brief. Never invent a score, a group or a
+        list-delegation-candidates, get-agent-brief and report-agent-run. Never invent a score, a group or a
         decision: repeat what the actions return and cite the work item key and
         AI-Fit score for every item. When asked what can be delegated, call
         list-delegation-candidates; it already groups the items into "Ready for
@@ -127,8 +127,11 @@ modules:
         get-readiness, and get-delegation when the user asks what the team
         decided. When the user or another agent wants to start work on an item
         the team delegated, call get-agent-brief and return the brief unchanged.
-        Recommend fixing the listed gaps before delegating. You are advisory
-        only and never change work items.
+        When an agent finished work and gives its "Report back", call
+        report-agent-run with the report unchanged; it is stored as the agent's
+        own unverified claim and a person still reviews it. Recommend fixing the
+        listed gaps before delegating. Apart from report-agent-run you never
+        change work items.
       conversationStarters:
         - Which work items in the active sprint can we hand to an agent?
         - What should we fix first before delegating?
@@ -138,6 +141,7 @@ modules:
         - get-delegation
         - list-delegation-candidates
         - get-agent-brief
+        - report-agent-run
 
   action:
     - key: get-readiness
@@ -197,6 +201,26 @@ modules:
           description: Use "active" for the active sprint (default) or "none" for all open
             work items
 
+    - key: report-agent-run
+      name: Report agent run (Next)
+      function: rovo-report-agent-run
+      actionVerb: CREATE
+      description: Records an AI agent's run on a delegated Jira work item from the
+        agent's "Report back" section. Stored as the agent's own unverified
+        report; a person reviews it in Jira.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: The Jira work item key, for example ABC-123
+        report:
+          title: Report back
+          type: string
+          required: true
+          description: The agent's "Report back" section exactly as written, or a
+            delegate-relay result.json
+
   rovo:mcp:
     - key: delegation-mcp
       name: Agent Delivery Loop (Next)
@@ -205,6 +229,7 @@ modules:
         - get-delegation
         - list-delegation-candidates
         - get-agent-brief
+        - report-agent-run
 
   function:
     - key: resolver
@@ -226,6 +251,8 @@ modules:
       handler: index.rovoListCandidates
     - key: rovo-get-agent-brief
       handler: index.rovoGetAgentBrief
+    - key: rovo-report-agent-run
+      handler: index.rovoReportAgentRun
 
 resources:
   - key: ai-fit-ui

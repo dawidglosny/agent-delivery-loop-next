@@ -78,4 +78,4 @@ export const onIssueEvent = async (event: { eventType?: string; issue?: { id?: s
   await aifitOnIssueEvent(event);
 };
 
-export { rovoGetReadiness, rovoGetDelegation, rovoListCandidates, rovoGetAgentBrief } from './rovo/actions';
+export { rovoGetReadiness, rovoGetDelegation, rovoListCandidates, rovoGetAgentBrief, rovoReportAgentRun } from './rovo/actions';

@@ -334,6 +334,17 @@ describe('views', () => {
 });
 
 describe('parseReport', () => {
+  it('reads several gates written on one line, split at the next gate only', () => {
+    const r = parseReport(
+      '- Status: needs-input\n- Summary: x\n- Gates: Unit tests pass: pass (npm test; 18 passed); No production code changed: pass (tests only)',
+      ['Unit tests pass', 'No production code changed'],
+    );
+    expect(r.draft.gates).toEqual([
+      { name: 'Unit tests pass', result: 'pass', evidence: 'npm test; 18 passed' },
+      { name: 'No production code changed', result: 'pass', evidence: 'tests only' },
+    ]);
+  });
+
   const report = [
     '## Report back',
     '- Status: needs input',
