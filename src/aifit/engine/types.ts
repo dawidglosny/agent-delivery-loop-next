@@ -150,4 +150,9 @@ export type ScoreResult = {
 };
 
 /** `isEmpty`: no description and no acceptance criteria (the panel shows an empty state). */
-export type StoredResult = ScoreResult & { scoredAt: string; isEmpty?: boolean };
+/** `index`: the JQL copy of the score (see src/aifit/score-index.ts); none for an empty work item. */
+export type StoredResult = ScoreResult & {
+  scoredAt: string;
+  isEmpty?: boolean;
+  index?: { score: number; band: Band; gapCount: number; projectedScore: number };
+};

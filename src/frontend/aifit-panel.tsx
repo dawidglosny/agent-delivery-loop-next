@@ -13,7 +13,6 @@ import ForgeReconciler, {
   Spinner,
   Stack,
   Text,
-  Tooltip,
   xcss,
 } from '@forge/react';
 import { events, invoke, view } from '@forge/bridge';
@@ -24,6 +23,7 @@ import {
   criterionReason,
   criterionStatus,
   domainList,
+  rubricLabel,
   gapCopy,
   projectionText,
   relativeTime,
@@ -50,7 +50,7 @@ const CriterionRow = ({ c }: { c: CriterionResult }) => {
   return (
     <Inline spread="space-between" alignBlock="center" space="space.100">
       <Inline space="space.100" alignBlock="center">
-        <Icon glyph={icon.glyph} primaryColor={icon.color} label={icon.label} size="small" />
+        <Icon glyph={icon.glyph} color={icon.color} label={icon.label} size="small" />
         <Stack>
           <Text weight="medium">{CRITERION_NAME[c.id]}</Text>
           <Text size="small" color="color.text.subtle">
@@ -112,7 +112,7 @@ const ScoredView = ({
         <Stack space="space.050">
           <Heading size="small">Ticket readiness for AI agents</Heading>
           <Text size="small" color="color.text.subtle">
-            {`Scored ${relativeTime(r.scoredAt)} · Rubric: AI-Fit v1 · 5 criteria`}
+            {`Scored ${relativeTime(r.scoredAt)} · Rubric ${rubricLabel(r.rubricVersion)} · 5 criteria`}
           </Text>
         </Stack>
         <Button appearance="subtle" iconBefore="refresh" onClick={onRescore} isDisabled={busy}>
@@ -127,12 +127,11 @@ const ScoredView = ({
           <Lozenge appearance={BAND_APPEARANCE[r.band]} isBold>
             {BAND_LABEL[r.band]}
           </Lozenge>
-          {r.bandCapped && (
-            <Tooltip content={`Touches ${domainList(c5?.domains ?? [])}`}>
-              <Lozenge appearance="removed">Band capped by risk</Lozenge>
-            </Tooltip>
-          )}
+          {r.bandCapped && <Lozenge appearance="removed">Band capped by risk</Lozenge>}
         </Inline>
+        {r.bandCapped && (
+          <Text size="small" color="color.text.subtle">{`Touches ${domainList(c5?.domains ?? [])}, so it can't be Agent-ready: a person reviews it.`}</Text>
+        )}
         <ProgressBar value={r.score / 100} ariaLabel={`Readiness score ${r.score} of 100`} />
       </Stack>
 
@@ -182,7 +181,7 @@ const ScoredView = ({
             })}
             {projection && (
               <Inline space="space.050" alignBlock="center">
-                <Icon glyph="check-circle" primaryColor="color.icon.success" label="" size="small" />
+                <Icon glyph="check-circle" color="color.icon.success" label="" size="small" />
                 <Text color="color.text.success" weight="medium">
                   {projection}
                 </Text>
@@ -235,20 +234,26 @@ const App = () => {
       .catch(() => undefined);
   }, []);
 
+  /** Numbers every request: only the newest one's answer is shown, and only it ends the busy state. */
+  const latest = useRef(0);
+  /** A description edit in flight: a double click must not send a second one (QA M1). */
+  const writing = useRef(false);
   const load = useCallback(async (fn: 'aifit.getScore' | 'aifit.rescore') => {
+    const mine = ++latest.current;
     setBusy(true);
     setNotice(null);
     try {
       const r = (await invoke(fn)) as Envelope<PanelView>;
+      if (mine !== latest.current) return; // a newer request (re-score, edit, fix) answers instead
       if (!r.ok && r.error.code === 'RATE_LIMITED') setNotice(r.error.message);
       else {
         setRes(r);
         announce(r);
       }
     } catch {
-      setRes({ ok: false, error: { code: 'INTERNAL', message: 'Something went wrong. Retry.' } });
+      if (mine === latest.current) setRes({ ok: false, error: { code: 'INTERNAL', message: 'Something went wrong. Retry.' } });
     } finally {
-      setBusy(false);
+      if (mine === latest.current) setBusy(false);
     }
   }, [announce]);
 
@@ -296,18 +301,33 @@ const App = () => {
 
   /** Runs an action resolver; returns an error message for the modal, or null on success. */
   const submit = (fn: 'aifit.appendCriteria' | 'aifit.linkDesign') => async (input: Record<string, string>) => {
+    if (writing.current) return null;
+    writing.current = true;
+    const mine = ++latest.current;
     try {
       const r = (await invoke(fn, input)) as Envelope<PanelView>;
       if (!r.ok) return r.error.message;
-      setRes(r);
-      announce(r);
+      // A score read that started earlier must not replace this one.
+      if (mine === latest.current) {
+        setRes(r);
+        announce(r);
+        setBusy(false); // a load it replaced leaves the busy state to the newest request
+      }
       setModal(null);
+      // Another edit landed around the append: say so, and leave the reload to the person.
+      const overlap = r.data.state === 'scored' ? r.data.notice : undefined;
+      if (overlap) {
+        setNotice(overlap);
+        return null;
+      }
       // Reload the issue view so the description editor is not stale; editing a
       // stale copy would overwrite the appended criteria.
       if (fn === 'aifit.appendCriteria') void view.refresh().catch(() => undefined);
       return null;
     } catch {
       return 'Something went wrong. Retry.';
+    } finally {
+      writing.current = false;
     }
   };
 

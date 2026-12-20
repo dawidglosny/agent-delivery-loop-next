@@ -108,6 +108,15 @@ describe('event planning (AF-FR-03, AF-FR-04)', () => {
     ]);
   });
 
+  it('issue link events: Forge sends the ids at the top level (QA H1)', () => {
+    const forge = { eventType: 'avi:jira:deleted:issuelink', id: '10000', sourceIssueId: '10031', destinationIssueId: '10027', sourceProjectId: '10000' };
+    expect(planJobs(forge, S).jobs).toEqual([
+      { kind: 'rescore', issueId: '10031' },
+      { kind: 'rescore', issueId: '10027' },
+    ]);
+    expect(planJobs({ eventType: 'avi:jira:created:issuelink' }, S)).toEqual({ jobs: [], skipped: 'no issue' });
+  });
+
   it('ignores other events and events without an issue', () => {
     expect(planJobs({ eventType: 'avi:jira:deleted:issue', issue }, S).jobs).toEqual([]);
     expect(planJobs({ eventType: 'avi:jira:updated:issue' }, S).skipped).toBe('no issue');
@@ -118,6 +127,9 @@ describe('event planning (AF-FR-03, AF-FR-04)', () => {
     expect(retryDecision(503, 3)).toEqual({ retry: true, afterSeconds: 20 });
     expect(retryDecision(503, 5).retry).toBe(false);
     expect(retryDecision(400, 1).retry).toBe(false);
-    expect(retryDecision(undefined, 1).retry).toBe(false);
+    // No HTTP status (storage, network): transient, retried until the attempt limit.
+    expect(retryDecision(undefined, 1)).toEqual({ retry: true, afterSeconds: 5 });
+    expect(retryDecision(undefined, 5).retry).toBe(false);
+    expect(retryDecision(404, 1).retry).toBe(false);
   });
 });

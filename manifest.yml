@@ -56,10 +56,11 @@ modules:
       entityType: issue
       propertyKey: next.aifit.result
       values:
-        - { path: score, type: number, searchAlias: nextAiFitScore }
-        - { path: band, type: string, searchAlias: nextAiFitBand }
-        - { path: gapCount, type: number, searchAlias: nextAiFitGaps }
-        - { path: projectedScore, type: number, searchAlias: nextAiFitProjected }
+        # index.*: the JQL copy of the score; an empty work item has none (src/aifit/score-index.ts).
+        - { path: index.score, type: number, searchAlias: nextAiFitScore }
+        - { path: index.band, type: string, searchAlias: nextAiFitBand }
+        - { path: index.gapCount, type: number, searchAlias: nextAiFitGaps }
+        - { path: index.projectedScore, type: number, searchAlias: nextAiFitProjected }
         - { path: rubricVersion, type: number, searchAlias: nextAiFitRubric }
         - { path: scoredAt, type: date, searchAlias: nextAiFitScoredAt }
     - key: task-poker-decision-index

@@ -33,7 +33,13 @@ export type PanelView =
       rubricVersion: number;
       aiDraftEnabled: boolean;
       isEmpty: boolean;
+      /** After an action: something the person should check (shown in the panel). */
+      notice?: string;
     };
+
+/** Shown when another description edit landed around the append: the criteria may be gone. */
+export const OVERLAP_NOTICE =
+  'Someone else changed the description while your criteria were saved. Reload the page and check the description: if your criteria are missing, add them again.';
 
 const RESCORE_WINDOW_MS = 10_000;
 
@@ -54,11 +60,14 @@ export function toError(e: unknown): Envelope<never> {
   return fail('INTERNAL', 'Something went wrong. Retry.');
 }
 
-/** Edit permission, cached for 60 s per user and issue within a warm function instance. */
+/**
+ * Edit permission, cached for 60 s per user and issue within a warm function instance, for display
+ * only: an action that changes something (`fresh`) always asks Jira.
+ */
 const permCache = new Map<string, { at: number; canEdit: boolean }>();
-async function canEdit(issueId: string, accountId: string | undefined): Promise<boolean> {
+async function canEdit(issueId: string, accountId: string | undefined, fresh = false): Promise<boolean> {
   const key = `${issueId}:${accountId ?? ''}`;
-  const hit = permCache.get(key);
+  const hit = fresh ? undefined : permCache.get(key);
   if (hit && Date.now() - hit.at < 60_000) return hit.canEdit;
   const perms = await jira.myPermissions(issueId, ['EDIT_ISSUES']).catch(() => ({}) as Record<string, boolean>);
   const value = perms.EDIT_ISSUES === true;
@@ -87,7 +96,7 @@ async function panelView(issueId: string, context: Ctx, force: boolean): Promise
 }
 
 async function requireEditor(issueId: string, ctx: Ctx): Promise<Envelope<never> | null> {
-  return (await canEdit(issueId, ctx.accountId)) ? null : fail('FORBIDDEN', "You don't have permission to do this.");
+  return (await canEdit(issueId, ctx.accountId, true)) ? null : fail('FORBIDDEN', "You don't have permission to do this.");
 }
 
 export function registerAifitResolvers(resolver: Resolver) {
@@ -104,15 +113,34 @@ export function registerAifitResolvers(resolver: Resolver) {
       const denied = await requireEditor(issueId, ctx);
       if (denied) return denied;
       // Re-read immediately before writing and append to that version (§9.2 rule 4).
-      const current = await jira.getIssue<{ fields: { description?: AdfNode | null } }>('user', issueId, ['description'], []);
+      const current = await jira.getIssue<{ fields: { description?: AdfNode | null; updated?: string } }>(
+        'user',
+        issueId,
+        ['description', 'updated'],
+        [],
+      );
+      const next = appendToDescription(current.fields.description, parsed.nodes);
+      // Jira has no conditional write for a description: check that nothing changed since the read,
+      // so an edit made meanwhile is never overwritten. Nothing is written when it did.
+      const before = current.fields.updated;
+      const again = await jira.getIssue<{ fields: { updated?: string } }>('user', issueId, ['updated'], []);
+      if (!before || again.fields.updated !== before) {
+        console.log(JSON.stringify({ fn: 'aifit.appendCriteria', issueId, code: 'DESCRIPTION_CONFLICT' }));
+        return fail('DESCRIPTION_CONFLICT', 'The work item changed while saving. Nothing was added: retry.');
+      }
       try {
-        await jira.setDescription('user', issueId, appendToDescription(current.fields.description, parsed.nodes));
+        await jira.setDescription('user', issueId, next);
       } catch (e) {
         if (e instanceof JiraError && e.status === 409) return fail('DESCRIPTION_CONFLICT', 'The description changed while saving. Retry.');
         throw e;
       }
-      console.log(JSON.stringify({ fn: 'aifit.appendCriteria', issueId, code: 'OK' }));
-      return await panelView(issueId, ctx, true);
+      // The few milliseconds between the check and the write remain: if another description edit
+      // landed around ours, say so rather than claim the criteria are safely there.
+      const edits = await jira.descriptionEditsSince('user', issueId, before).catch(() => null);
+      const overlap = edits !== null && edits.length > 1;
+      console.log(JSON.stringify({ fn: 'aifit.appendCriteria', issueId, code: overlap ? 'OVERLAP' : 'OK' }));
+      const out = await panelView(issueId, ctx, true);
+      return overlap && out.ok && out.data.state === 'scored' ? { ok: true, data: { ...out.data, notice: OVERLAP_NOTICE } } : out;
     } catch (e) {
       return toError(e);
     }

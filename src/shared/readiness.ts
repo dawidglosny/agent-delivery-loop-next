@@ -29,13 +29,13 @@ export async function getReadiness(issueId: string, mode: 'fresh' | 'stored', as
 }
 
 /**
- * Readiness at a hand-off gate (finalize, brief): re-scores when the stored result is
- * stale. Any failure gives null, never an error, so the lane guard fails closed for
- * autonomous lanes with AI review while supervised and human decisions still go through.
+ * Readiness at a hand-off gate (finalize, brief): always recomputed, never read from the
+ * stored property (users with Edit permission can write it). Any failure gives null, never
+ * an error, so the lane guard fails closed for autonomous lanes with AI review while supervised and human decisions still go through.
  */
 export async function gateReadiness(issueId: string, as: As = 'user', settings?: Settings): Promise<Readiness> {
   try {
-    const outcome = await scoreForIssue(issueId, settings ?? (await loadSettings()), { as });
+    const outcome = await scoreForIssue(issueId, settings ?? (await loadSettings()), { as, verify: true });
     return gateReadinessFrom({ outcome });
   } catch (error) {
     log({ fn: 'gateReadiness', code: 'SCORE_FAILED', status: (error as { status?: number })?.status });

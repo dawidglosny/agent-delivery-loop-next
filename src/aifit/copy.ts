@@ -75,10 +75,7 @@ export function criterionReason(c: CriterionResult): string {
     return d.length ? `Touches ${domainList(d)}, human review required` : 'No sensitive areas detected';
   }
   if (c.failed.length === 0) return PASS_REASON[c.id];
-  return c.failed
-    .slice(0, 2)
-    .map((id) => SHORT_REASON[id] ?? id)
-    .join(', ');
+  return c.failed.map((id) => SHORT_REASON[id] ?? id).join(', ');
 }
 
 export type CriterionStatus = 'pass' | 'partial' | 'fail';
@@ -108,11 +105,18 @@ export function gapCopy(g: Gap): { title: string; description: string } {
     case 'C2.3':
       return { title: 'Scope boundary missing', description: 'Say what this work item does not cover.' };
     case 'C3.1':
-      return { title: `Description too short (${p.n} words)`, description: 'Explain the goal and the context in at least 30 words.' };
+      return {
+        title: `Description too short (${p.n} words outside the acceptance criteria)`,
+        description: 'Explain the goal and the context in at least 30 words. Acceptance criteria are not counted.',
+      };
     case 'C3.2':
       return { title: 'No technical anchor (component, code reference or repo)', description: 'Point the agent at the code it should change.' };
     case 'C3.3':
-      return { title: 'No reference links (spec, docs or related issue)', description: 'Link the spec or a related work item.' };
+      return {
+        title: 'No reference links (spec, docs or a related work item)',
+        description:
+          'Link the spec or docs, or add a "relates to" link. A design link counts as the design (C3.4), a "blocks" link as a dependency (C4).',
+      };
     case 'C3.4':
       return { title: 'No design or Figma link', description: 'Link a design so UI work follows the design system.' };
     case 'C4.1':
@@ -148,3 +152,6 @@ export function relativeTime(iso: string, now: Date = new Date()): string {
 
 export const thresholdsText = (t: { agent: number; hybrid: number }) =>
   `Not ready < ${t.hybrid} · Ready with gaps ${t.hybrid}–${t.agent - 1} · Agent-ready ≥ ${t.agent}`;
+
+/** "v1.7": the admin's rubric version (settings) and the scoring engine's, from an effective version. */
+export const rubricLabel = (effective: number) => `v${Math.floor(effective / 1000)}.${effective % 1000}`;
