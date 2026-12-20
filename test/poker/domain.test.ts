@@ -11,6 +11,7 @@ import {
   newSession,
   nextRound,
   reopen,
+  restoreDecided,
   resolveRole,
   reveal,
   setParticipants,
@@ -192,6 +193,14 @@ describe('session lifecycle', () => {
     expect(currentVotes(s, votes).map((v) => v.voterId)).toEqual(['a']);
   });
 
+  it('counts one vote per voter: an old unhashed key and a new one, the newest wins', () => {
+    const s = fresh();
+    const old = { ...agent('small', 50_000, 1), voterId: 'a', round: 1, updatedAt: '2026-12-01T10:00:00.000Z' };
+    const newer = { ...human(), voterId: 'a', round: 1, updatedAt: '2026-12-01T10:05:00.000Z' };
+    expect(currentVotes(s, [old, newer])).toEqual([newer]);
+    expect(currentVotes(s, [newer, old])).toEqual([newer]);
+  });
+
   it('reveal needs a vote and is idempotent; AC-05 shows the aggregation', () => {
     expect(reveal(fresh(), [], S, now)).toMatchObject({ ok: false, error: { code: 'NO_VOTES' } });
     const votes = [agent('medium', 200_000, 5), agent('medium', 100_000, 3), agent('large', 500_000, 5), human()];
@@ -268,13 +277,35 @@ describe('session lifecycle', () => {
       voteCount: 4,
       round: 1,
       decidedBy: 'a',
-      decidedAt: later(60),
+      decidedAt: later(60).replace(".000Z", "Z"), // indexed to the second
       note: 'Reuse existing form components',
     });
     const reopened = reopen(decided, later(120));
     expect(reopened).toMatchObject({ state: 'VOTING', round: 2 });
     expect(reopened.decision).toEqual(d);
     expect(reopened.history.at(-1)?.decision).toEqual(d);
+  });
+
+  it('cancelling a reopened session restores the decided round, even after more rounds', () => {
+    const r = reveal(fresh(), [agent('medium', 200_000, 5), human()], S, now);
+    if (!r.ok) throw new Error();
+    const params = validateParams({ option: 'agent', modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 5, reviewer: 'human' }, S);
+    if (!params.ok) throw new Error();
+    const d = buildDecision(r.value, params.value, '', 'a', later(60));
+    const decided = markDecided(r.value, d, later(60));
+    const reopened = reopen(decided, later(120));
+    const again = reveal(reopened, [human()], S, later(130));
+    if (!again.ok) throw new Error();
+    const third = nextRound(again.value, later(140));
+    expect(third.round).toBe(3);
+
+    const restored = restoreDecided(third, later(150));
+    expect(restored).toMatchObject({ state: 'DECIDED', round: 1, decision: d, result: decided.result, timerEndsAt: null });
+    expect(restored?.history).toEqual(decided.history);
+    // Already decided: nothing to restore. No decision or no history: the caller deletes the session.
+    expect(restoreDecided(decided, later(150))).toBe(decided);
+    expect(restoreDecided(fresh(), later(150))).toBeNull();
+    expect(restoreDecided({ ...reopened, history: [] }, later(150))).toBeNull();
   });
 
   it('TP-FR-09: removing a participant reports who to drop; the facilitator stays', () => {

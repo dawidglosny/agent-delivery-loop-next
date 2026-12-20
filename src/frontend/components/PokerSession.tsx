@@ -24,10 +24,12 @@ import {
   xcss,
 } from '@forge/react';
 import { events, invoke, view as bridgeView } from '@forge/bridge';
+import { localDay } from '../../shared/index-date';
 import { IMPLEMENTER_NAME, isAutonomous, MODE_NAME } from '../../aifit/engine/lanes';
 import { isRoutable, laneGuard, laneRiskWarning, toGuardReadiness, type GuardReadiness, type LaneRef } from '../../poker/domain/lanes';
 import { laneFit, type FitReadiness, type LaneFit } from '../../poker/domain/fit';
 import { decisionLabel } from '../../poker/domain/property';
+import { domainList } from '../../aifit/copy';
 import {
   DEFAULT_AGENT_VOTE,
   DEFAULT_POKER_SETTINGS as SETTINGS,
@@ -179,10 +181,11 @@ const LanePicker = ({
     </Text>
   ) : (
     <Stack space="space.050">
-      <Text size="small" weight="medium">
+      <Label id="tp-lane-label" labelFor="tp-lane">
         Lane
-      </Text>
+      </Label>
       <RadioGroup
+        aria-labelledby="tp-lane-label"
         name="tp-lane"
         isDisabled={disabled}
         options={lanes.map((l) => ({ label: laneLabel(l, records?.[l.key]), value: l.key }))}
@@ -238,6 +241,8 @@ const OptionCards = ({
               <Text weight="medium" color={value === o.value ? 'color.text.selected' : 'color.text'}>
                 {o.label}
               </Text>
+              {/* Not by colour alone: a check (read out as "selected") marks the choice. */}
+              {value === o.value && <Icon glyph="check-circle" label="selected" color="color.icon.selected" />}
             </Inline>
           </Pressable>
         </Tooltip>
@@ -267,7 +272,13 @@ const EstimatePicker = ({
     {help && hint(help)}
     <Inline space="space.075" shouldWrap>
       {SETTINGS.storyPointDeck.map((n) => (
-        <Button key={n} isSelected={value === n} isDisabled={disabled} onClick={() => onChange(value === n ? null : n)}>
+        <Button
+          key={n}
+          isSelected={value === n}
+          iconBefore={value === n ? 'check' : undefined}
+          isDisabled={disabled}
+          onClick={() => onChange(value === n ? null : n)}
+        >
           {String(n)}
         </Button>
       ))}
@@ -312,7 +323,12 @@ const ParamsEditor = ({
             <ButtonGroup label="Model tier">
               {SETTINGS.modelTiers.map((t) => (
                 <Tooltip key={t} content={TIER_HINT[t]}>
-                  <Button isSelected={p.modelTier === t} isDisabled={disabled} onClick={() => onChange({ ...p, modelTier: t })}>
+                  <Button
+                    isSelected={p.modelTier === t}
+                    iconBefore={p.modelTier === t ? 'check' : undefined}
+                    isDisabled={disabled}
+                    onClick={() => onChange({ ...p, modelTier: t })}
+                  >
                     {TIER_SHORT[t]}
                   </Button>
                 </Tooltip>
@@ -351,10 +367,11 @@ const ParamsEditor = ({
         </Box>
       </Inline>
       <Stack space="space.050">
-        <Text size="small" weight="medium">
+        <Label id="tp-reviewer-label" labelFor="tp-reviewer">
           Who reviews the result?
-        </Text>
+        </Label>
         <RadioGroup
+          aria-labelledby="tp-reviewer-label"
           name="tp-reviewer"
           isDisabled={disabled}
           options={reviewerOptions}
@@ -403,12 +420,19 @@ const Participants = ({ s }: { s: NonNullable<SessionView['session']> }) => (
   </Inline>
 );
 
+/** "KAN-28" or "KAN-28 and KAN-29". */
+const keyList = (keys: string[]) => (keys.length > 1 ? `${keys.slice(0, -1).join(', ')} and ${keys[keys.length - 1]}` : keys[0]);
+
 const ReadinessLine = ({ r, note }: { r: SessionView['readiness']; note: SessionView['readinessNote'] }) =>
   r ? (
     <Inline space="space.100" alignBlock="center" shouldWrap>
       <Lozenge appearance={r.band === 'agent' ? 'success' : r.band === 'hybrid' ? 'moved' : 'removed'}>{`AI-Fit ${r.score}/100`}</Lozenge>
       {r.gapCount > 0 && <Lozenge appearance="removed">{`${r.gapCount} gap${r.gapCount === 1 ? '' : 's'}`}</Lozenge>}
       {r.bandCapped && <Lozenge appearance="removed">Capped by risk</Lozenge>}
+      {r.bandCapped && (r.capDomains?.length ?? 0) > 0 && (
+        <Text size="small" color="color.text.subtle">{`Touches ${domainList(r.capDomains ?? [])}: a person reviews it.`}</Text>
+      )}
+      {r.gapCount > 0 && <Text size="small" color="color.text.subtle">The AI-Fit panel lists the gaps and how to fix them.</Text>}
     </Inline>
   ) : (
     <Text size="small" color="color.text.subtle">
@@ -446,15 +470,21 @@ export const PokerSession = () => {
   const [tick, setTick] = useState(0);
   const [evidence, setEvidence] = useState<LaneEvidenceView | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const offset = useRef(0);
 
   const last = useRef('');
   const lastNote = useRef<string | null | undefined>(undefined);
-  /** Background refresh: no busy state, and no re-render when nothing changed. */
-  const poll = useCallback(async () => {
+  /** Bumped by every action: a poll that started before an action never overwrites its result. */
+  const actions = useRef(0);
+  /** A view was shown: later errors become a notice instead of replacing the whole panel. */
+  const shown = useRef(false);
+  /** Background refresh: no busy state, and no re-render when nothing changed. True when it changed. */
+  const poll = useCallback(async (): Promise<boolean> => {
+    const startedAt = actions.current;
     try {
       const r = (await invoke('poker.getSession', { background: true })) as PokerEnvelope<SessionView>;
-      if (!r.ok) return;
+      if (!r.ok || actions.current !== startedAt) return false;
       // The server leaves the unchanging "why no score" note out of a poll: keep the last one.
       if (r.data.readinessNote === undefined && !r.data.readiness) {
         const prev = lastNote.current;
@@ -462,20 +492,26 @@ export const PokerSession = () => {
       }
       lastNote.current = r.data.readinessNote;
       const key = JSON.stringify({ ...r.data, serverTime: '' });
-      if (key === last.current) return;
+      if (key === last.current) return false;
       last.current = key;
       offset.current = Date.parse(r.data.serverTime) - Date.now();
       setRes(r);
+      setNotice(null); // the view moved on: an earlier "session has changed" note no longer applies (QA L3)
+      return true;
     } catch {
-      // keep the current view; the next poll retries
+      return false; // keep the current view; the next poll retries
     }
   }, []);
 
   const call = useCallback(async (fn: string, payload?: Record<string, unknown>) => {
+    actions.current += 1;
     setBusy(true);
+    // Once a view is shown, a failed action keeps it (and the vote draft) and says what went wrong.
+    const failWith = (r: PokerEnvelope<SessionView> & { ok: false }) => (shown.current ? setNotice(r.error.message) : setRes(r));
     try {
       const r = (await invoke(`poker.${fn}`, payload)) as PokerEnvelope<SessionView>;
       if (r.ok) {
+        shown.current = true;
         offset.current = Date.parse(r.data.serverTime) - Date.now();
         last.current = JSON.stringify({ ...r.data, serverTime: '' });
         lastNote.current = r.data.readinessNote;
@@ -487,12 +523,15 @@ export const PokerSession = () => {
           const again = (await invoke('poker.getSession')) as PokerEnvelope<SessionView>;
           if (again.ok) {
             lastNote.current = again.data.readinessNote;
+            last.current = JSON.stringify({ ...again.data, serverTime: '' });
             setRes(again);
+            // The refresh is done: say so instead of leaving "Refreshing…" up (QA L3).
+            if (r.error.message.endsWith('Refreshing…')) setNotice('Someone changed this session. You now see the latest state: try again if you still need to.');
           }
         }
-      } else setRes(r);
+      } else failWith(r);
     } catch {
-      setRes({ ok: false, error: { code: 'INTERNAL', message: 'Something went wrong. Retry.' } });
+      failWith({ ok: false, error: { code: 'INTERNAL', message: 'Something went wrong. Retry.' } });
     } finally {
       setBusy(false);
     }
@@ -565,11 +604,26 @@ export const PokerSession = () => {
   }, [needsEvidence]); // eslint-disable-line react-hooks/exhaustive-deps
   const records = evidence?.available ? evidence.perLane : undefined;
 
-  // Polling fallback (Task Poker §7.5): only while a vote is open; a decided session is static.
+  // Polling fallback (Task Poker §7.5). While a vote is open: every 5 s, slowing to 20 s while
+  // nothing changes. Otherwise every 30 s, so a start, reopen or cancel by someone else shows up.
   useEffect(() => {
-    if (!s || s.state === 'DECIDED') return;
-    const t = setInterval(() => void poll(), 5_000);
-    return () => clearInterval(t);
+    const open = !!s && s.state !== 'DECIDED';
+    let delay = open ? 5_000 : 30_000;
+    let t: ReturnType<typeof setTimeout>;
+    let active = true;
+    const next = () => {
+      t = setTimeout(async () => {
+        const changed = await poll();
+        if (!active) return;
+        if (open) delay = changed ? 5_000 : Math.min(20_000, Math.round(delay * 1.5));
+        next();
+      }, delay);
+    };
+    next();
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
   }, [s?.state, poll]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Countdown (TP-FR-31/32): re-render every second, refetch at zero.
@@ -884,11 +938,16 @@ export const PokerSession = () => {
               Decided by
             </Text>
             <User accountId={d.decidedBy} />
-            <Text size="small" color="color.text.subtle">{`on ${d.decidedAt.slice(0, 10)}`}</Text>
+            <Text size="small" color="color.text.subtle">{`on ${localDay(d.decidedAt)}`}</Text>
           </Inline>
         </Stack>
       ) : (
         <Text>Decided.</Text>
+      )}
+      {d && d.option !== 'human' && !!view!.readiness?.blockers?.length && (
+        <SectionMessage appearance="warning" title="Blocked by open work">
+          <Text>{`Blocked by ${keyList(view!.readiness.blockers)} (open). Finish the blocking work before handing this off.`}</Text>
+        </SectionMessage>
       )}
       {laneState && !routable && laneState.reason && (
         <SectionMessage appearance="warning" title="Not ready to hand off">
@@ -903,16 +962,40 @@ export const PokerSession = () => {
       {d && d.option !== 'human' && routable && <AgentBrief />}
       {d && d.option !== 'human' && <AgentRun decidedAt={d.decidedAt} />}
       {Notice}
-      {canFacilitate && (
-        <Inline space="space.100">
-          <Button onClick={() => void call('reopen')} isDisabled={busy}>
-            Reopen
-          </Button>
-          <Button appearance="subtle" onClick={() => void call('cancel', { clearDecision: true })} isDisabled={busy}>
-            Cancel and clear decision
-          </Button>
-        </Inline>
-      )}
+      {canFacilitate &&
+        (confirmClear ? (
+          // Clearing removes the decision for good: a confirm step that says what goes.
+          <SectionMessage appearance="warning" title="Clear this decision?">
+            <Text>
+              The decision is removed from the work item, so it leaves JQL and the Delegation board. The session and its
+              votes are deleted too. Recorded runs and reviews stay. This can't be undone.
+            </Text>
+            <Inline space="space.100">
+              <Button
+                appearance="danger"
+                isDisabled={busy}
+                onClick={() => {
+                  setConfirmClear(false);
+                  void call('cancel', { clearDecision: true });
+                }}
+              >
+                Clear decision
+              </Button>
+              <Button appearance="subtle" isDisabled={busy} onClick={() => setConfirmClear(false)}>
+                Keep the decision
+              </Button>
+            </Inline>
+          </SectionMessage>
+        ) : (
+          <Inline space="space.100">
+            <Button onClick={() => void call('reopen')} isDisabled={busy}>
+              Reopen
+            </Button>
+            <Button appearance="subtle" onClick={() => setConfirmClear(true)} isDisabled={busy}>
+              Cancel and clear decision
+            </Button>
+          </Inline>
+        ))}
     </Stack>
   );
 };

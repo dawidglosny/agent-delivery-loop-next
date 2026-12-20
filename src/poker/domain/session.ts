@@ -1,4 +1,5 @@
 import { aggregate } from './aggregate';
+import { indexDate } from '../../shared/index-date';
 import type { DelegationParams, LaneContext } from './validation';
 import {
   fail,
@@ -114,8 +115,19 @@ export const withParticipant = (s: Session, accountId: string): Session =>
   s.participantIds.includes(accountId) ? s : { ...s, participantIds: [...s.participantIds, accountId] };
 
 /** Votes of the current round from people still in the session (TP-FR-62 is applied by the caller via `hasAccess`). */
-export const currentVotes = (s: Session, votes: (Vote & { round: number })[]): Vote[] =>
-  votes.filter((v) => v.round === s.round && s.participantIds.includes(v.voterId));
+/**
+ * Votes of the current round by participants, one per voter. A voter can have two stored votes
+ * for one round while an old (unhashed) key and a new one both exist: the newest one counts.
+ */
+export function currentVotes<V extends Vote & { round: number; updatedAt?: string }>(s: Session, votes: V[]): V[] {
+  const byVoter = new Map<string, V>();
+  for (const v of votes) {
+    if (v.round !== s.round || !s.participantIds.includes(v.voterId)) continue;
+    const seen = byVoter.get(v.voterId);
+    if (!seen || (v.updatedAt ?? '') > (seen.updatedAt ?? '')) byVoter.set(v.voterId, v);
+  }
+  return [...byVoter.values()];
+}
 
 export function reveal(s: Session, votes: Vote[], settings: PokerSettings, now: string, ctx?: LaneContext): Outcome<Session> {
   if (s.state === 'REVEALED') return ok(s);
@@ -164,7 +176,8 @@ export function buildDecision(
     voteCount: s.result?.totalVotes ?? 0,
     round: s.round,
     decidedBy,
-    decidedAt: now,
+    // Indexed as a JQL date (nextTpDecidedAt): to the second. Also the decision's identity everywhere.
+    decidedAt: indexDate(now),
   };
 }
 
@@ -180,6 +193,22 @@ export const markDecided = (s: Session, decision: Decision, now: string): Sessio
 export function reopen(s: Session, now: string): Session {
   const history = pushHistory(s.history, { round: s.round, result: s.result, decision: s.decision, at: now });
   return { ...s, state: 'VOTING', round: s.round + 1, result: null, revealedAt: null, timerEndsAt: null, history, updatedAt: now };
+}
+
+/**
+ * Cancelling a reopened session goes back to the earlier decision, so the panel shows it again
+ * (the issue property already says "decided"). The decided round and its result come back from
+ * history; later rounds are dropped (the caller deletes their votes). Null when the decided round
+ * is no longer in history: the caller then deletes the session as before.
+ */
+export function restoreDecided(s: Session, now: string): Session | null {
+  if (!s.decision) return null;
+  if (s.state === 'DECIDED') return s;
+  let i = s.history.length - 1;
+  while (i >= 0 && s.history[i]!.decision?.decidedAt !== s.decision.decidedAt) i--;
+  if (i < 0) return null;
+  const h = s.history[i]!;
+  return { ...s, state: 'DECIDED', round: h.round, result: h.result, revealedAt: null, timerEndsAt: null, history: s.history.slice(0, i), updatedAt: now };
 }
 
 /** TP-FR-09: removing a participant drops their current-round vote (the caller deletes it). */

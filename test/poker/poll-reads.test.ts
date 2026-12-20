@@ -56,6 +56,19 @@ describe('why-no-score read', () => {
     expect(r.data.readinessNote).toMatch(/Add a description and acceptance criteria/);
   });
 
+  it('the readiness summary names open blockers for the decided view (M6)', async () => {
+    getProperty.mockResolvedValue({
+      score: 90,
+      band: 'agent',
+      bandCapped: false,
+      gapCount: 1,
+      criteria: [],
+      gaps: [{ id: 'C4.1', missing: 10, action: null, params: { keys: ['KAN-28', 'KAN-29'] } }],
+    });
+    const r = await getSession();
+    expect(r.data.readiness.blockers).toEqual(['KAN-28', 'KAN-29']);
+  });
+
   it('a failed read is unknown, with neutral text', async () => {
     getIssue.mockRejectedValue(new Error('boom'));
     const r = await getSession();
