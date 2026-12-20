@@ -7,6 +7,7 @@ import { readRuns, statusLabel, type Run } from '../run/domain';
 import { laneFit, runFit } from '../poker/domain/fit';
 import { latestRun, readReviews, reviewState } from '../review/domain';
 import { readDispatch, viaText } from '../dispatch/domain';
+import { isUnverified, UNVERIFIED_TEXT } from '../ledger/domain';
 
 export type Column = 'ready' | 'dispatched' | 'review' | 'landed' | 'rework' | 'attention';
 export const COLUMNS: Column[] = ['ready', 'dispatched', 'review', 'landed', 'rework', 'attention'];
@@ -110,7 +111,7 @@ export function inLandedWindow(raw: unknown, now: number): boolean {
  * Where one work item sits, first match wins:
  * 1 Done in Jira → Landed (Done before the current decision is still Landed, said so).
  * 2 Reopened after Done for this decision → Rework.
- * 3 Unreadable run, review or dispatch data → Needs attention (fail closed).
+ * 3 Unverified (no stored copy) or unreadable run, review or dispatch data → Needs attention (fail closed).
  * 4 Changes requested on the latest run → Rework.
  * 5 Lane not routable → Needs attention.
  * 6 Latest run failed, timed out, stalled or needs input → Needs attention.
@@ -143,6 +144,9 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
   const reviews = readReviews(i.reviews);
   const dispatch = readDispatch(i.dispatch);
   const outcome = readOutcome(i.outcome);
+  // Runs, verdicts or the hand-off marker with no stored copy in the app: shown, never counted.
+  const unverified = isUnverified(i.runs) || isUnverified(i.reviews) || isUnverified(i.dispatch);
+  if (unverified) tags.push({ label: 'Run data unverified', appearance: 'moved', tooltip: UNVERIFIED_TEXT, explain: true });
   const latest: Run | null = runs.ok ? latestRun(runs.runs, d.decidedAt) : null;
   const review = latest && runs.ok && reviews.ok ? reviewState(latest, runs.runs, reviews.reviews, d.decidedAt) : null;
   if (latest) tags.push({ label: `Run: ${statusLabel(latest.status)}`, appearance: 'default', tooltip: 'As the agent reported it (not verified).' });
@@ -185,6 +189,7 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
     return card('rework', `Reopened after Done (${outcome.reworkCount} ${outcome.reworkCount === 1 ? 'time' : 'times'}).`);
   }
   // 3 Fail closed.
+  if (unverified) return card('attention', 'Run, review or hand-off data was not recorded through the app. Check the work item.');
   if (!runs.ok || !reviews.ok || !dispatch.ok) return card('attention', 'Run, review or dispatch data is unreadable. Check the work item.');
   // 4
   if (review?.kind === 'changes-requested') return card('rework', `Changes requested${onDay(review.reviewedAt)}.`);
