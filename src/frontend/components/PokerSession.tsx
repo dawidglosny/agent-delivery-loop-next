@@ -810,6 +810,20 @@ export const PokerSession = () => {
             Consider a revote.
           </Text>
         )}
+        {(r.notCounted?.length ?? 0) > 0 && (
+          <Stack space="space.050">
+            <Text size="small" color="color.text.subtle">
+              {r.notCounted!.length === 1
+                ? 'Not counted: this voter no longer has Edit permission on this work item.'
+                : `Not counted: these ${r.notCounted!.length} voters no longer have Edit permission on this work item.`}
+            </Text>
+            <Inline space="space.100" shouldWrap>
+              {r.notCounted!.map((id) => (
+                <User key={id} accountId={id} />
+              ))}
+            </Inline>
+          </Stack>
+        )}
         <Stack space="space.075">
           {(['agent', 'hybrid', 'human'] as Option[]).map((o) => (
             <Inline key={o} space="space.100" alignBlock="center">

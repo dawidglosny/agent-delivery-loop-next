@@ -167,6 +167,19 @@ export const jira = {
     return new Set((r ?? []).filter((x) => x.statusCategory?.key === 'done' && x.id).map((x) => String(x.id)));
   },
 
+  /**
+   * Whether another person can edit a work item (Task Poker TP-FR-62: a vote counts only while its
+   * voter can). Asked as the app: a person can only ask Jira about their own permissions. Takes the
+   * work item key: this endpoint answers 404 for an id.
+   */
+  async userCanEdit(issueKey: string, accountId: string): Promise<boolean> {
+    const r = await call<{ accountId?: string }[]>(
+      'app',
+      route`/rest/api/3/user/permission/search?accountId=${accountId}&issueKey=${issueKey}&permissions=EDIT_ISSUES`,
+    );
+    return (r ?? []).some((u) => u.accountId === accountId);
+  },
+
   async myPermissions(issueId: string, permissions: string[]): Promise<Record<string, boolean>> {
     const r = await call<{ permissions: Record<string, { havePermission: boolean }> }>(
       'user',
