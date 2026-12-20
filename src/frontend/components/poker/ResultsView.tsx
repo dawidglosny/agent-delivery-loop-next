@@ -20,7 +20,7 @@ export const ResultsView = ({ s, view, lanes, guardReadiness, canFacilitate, bus
   return (
     <Stack space="space.200">
       {header}
-      <Inline space="space.100" alignBlock="center">
+      <Inline space="space.100" alignBlock="center" shouldWrap>
         <Heading size="xsmall">Results</Heading>
         <Lozenge appearance={consensus.appearance}>{`${r.winner ? `${r.consensusPct}% ` : ''}${consensus.label}`}</Lozenge>
         {!r.winner && <Lozenge appearance="removed">Tie</Lozenge>}
@@ -46,7 +46,7 @@ export const ResultsView = ({ s, view, lanes, guardReadiness, canFacilitate, bus
       )}
       <Stack space="space.075">
         {(['agent', 'hybrid', 'human'] as Option[]).map((o) => (
-          <Inline key={o} space="space.100" alignBlock="center">
+          <Inline key={o} space="space.100" alignBlock="center" shouldWrap>
             <Box xcss={xcss({ width: '64px' })}>
               <Text>{OPTION_LABEL[o]}</Text>
             </Box>
@@ -126,7 +126,7 @@ export const ResultsView = ({ s, view, lanes, guardReadiness, canFacilitate, bus
             <Label labelFor="tp-note">Note (optional)</Label>
             <Textfield id="tp-note" value={note} maxLength={280} onChange={(e) => setNote(String(e.target.value ?? ''))} />
           </Stack>
-          <Inline space="space.100">
+          <Inline space="space.100" shouldWrap>
             <Button
               appearance="primary"
               isDisabled={busy || !final.option || blockerOf(final, lanes, guardReadiness) !== null}

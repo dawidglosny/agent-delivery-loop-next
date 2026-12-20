@@ -19,7 +19,8 @@ import ForgeReconciler, {
 import { invoke } from '@forge/bridge';
 import type { AdminView, SettingsDraft } from '../admin/resolvers';
 import type { CriterionId } from '../aifit/engine/types';
-import { CRITERION_NAME } from '../aifit/copy';
+import { CRITERION_NAME, rubricLabel } from '../aifit/copy';
+import { RUBRIC_CODE_VERSION } from '../aifit/engine/settings';
 import { LanesEditor } from './components/LanesEditor';
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string; field?: string } };
@@ -103,6 +104,11 @@ const App = () => {
     setSaved(null);
   };
   const weightSum = IDS.reduce((a, id) => a + (draft.weights[id] || 0), 0);
+  // Checked as the admin types (the server checks again on save): same rule as validateSettings.
+  const { agent: tA, hybrid: tH } = draft.thresholds;
+  const thresholdsOk = Number.isInteger(tA) && Number.isInteger(tH) && tH >= 1 && tH < tA && tA <= 100;
+  // The same "vX.Y" the AI-Fit panel shows: the admin's version and the scoring code's version.
+  const rubric = (v: number) => rubricLabel(v * 1000 + RUBRIC_CODE_VERSION);
 
   const save = async () => {
     setBusy(true);
@@ -115,7 +121,7 @@ const App = () => {
       setDomainsText(null);
       setSaved(
         r.data.bumped
-          ? `Saved. Scoring changed, so rubric version ${r.data.settings.rubricVersion} applies; work items are re-scored when they are next opened or edited.`
+          ? `Saved. Scoring changed, so rubric ${rubric(r.data.settings.rubricVersion)} applies; work items are re-scored when they are next opened or edited.`
           : 'Saved.',
       );
     } catch {
@@ -154,7 +160,7 @@ const App = () => {
           ? {
               ok: true,
               text:
-                `Adopted ${r.data.adopted} stored value(s); ${r.data.alreadyStored} already verified; ${r.data.unreadable} unreadable and left out.` +
+                `Adopted ${r.data.adopted} stored ${r.data.adopted === 1 ? 'value' : 'values'}; ${r.data.alreadyStored} already verified; ${r.data.unreadable} unreadable and left out.` +
                 (r.data.truncated ? ' More work items have runs: run it again.' : ''),
             }
           : { ok: false, text: r.error.message },
@@ -175,7 +181,7 @@ const App = () => {
     <Stack space="space.300">
       <Stack space="space.050">
         <Text color="color.text.subtle">
-          {`How AI-Fit scores work item readiness for AI agents. Rubric version ${view.settings.rubricVersion}. Changing scoring fields starts a new version.`}
+          {`How AI-Fit scores work item readiness for AI agents. Rubric ${rubric(view.settings.rubricVersion)}. Changing scoring fields starts a new version.`}
         </Text>
       </Stack>
 
@@ -196,7 +202,7 @@ const App = () => {
               onChange={(n) => set({ thresholds: { ...draft.thresholds, hybrid: n } })}
             />
           </Inline>
-          {fieldErr('thresholds')}
+          {thresholdsOk ? fieldErr('thresholds') : <ErrorMessage>Use whole numbers with 1 ≤ Ready with gaps &lt; Agent-ready ≤ 100.</ErrorMessage>}
         </Stack>
       </Box>
 
@@ -301,7 +307,7 @@ const App = () => {
         </SectionMessage>
       )}
       <Inline space="space.100">
-        <Button appearance="primary" onClick={() => void save()} isDisabled={busy}>
+        <Button appearance="primary" onClick={() => void save()} isDisabled={busy || !thresholdsOk}>
           Save settings
         </Button>
         <Button appearance="subtle" onClick={() => set(toDraft(view))} isDisabled={busy}>

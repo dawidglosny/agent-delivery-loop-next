@@ -22,7 +22,7 @@ import {
   CRITERION_NAME,
   criterionReason,
   criterionStatus,
-  domainList,
+  riskNote,
   rubricLabel,
   gapCopy,
   projectionText,
@@ -129,8 +129,8 @@ const ScoredView = ({
           </Lozenge>
           {r.bandCapped && <Lozenge appearance="removed">Band capped by risk</Lozenge>}
         </Inline>
-        {r.bandCapped && (
-          <Text size="small" color="color.text.subtle">{`Touches ${domainList(c5?.domains ?? [])}, so it can't be Agent-ready: a person reviews it.`}</Text>
+        {riskNote(c5?.domains ?? [], r.bandCapped) && (
+          <Text size="small" color="color.text.subtle">{riskNote(c5?.domains ?? [], r.bandCapped)}</Text>
         )}
         <ProgressBar value={r.score / 100} ariaLabel={`Readiness score ${r.score} of 100`} />
       </Stack>

@@ -71,12 +71,17 @@ const statusOf = (e: unknown) => (e instanceof JiraError ? e.status : undefined)
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 
 export async function buildView(issueId: string, accountId: string): Promise<AgentRunView> {
-  const [decision, stored, settings, edit, reviews] = await Promise.all([
+  const [decision, stored, settings, edit, reviews, done] = await Promise.all([
     loadDecision(issueId),
     loadRuns(issueId),
     loadSettings(),
     canEditIssue(issueId),
     loadReviews(issueId).catch(() => ({ ok: false as const })),
+    // Display only (the review label): unknown reads as not done.
+    jira
+      .getIssue<{ fields?: { status?: { statusCategory?: { key?: string } } } }>('user', issueId, ['status'], [])
+      .then((i) => i.fields?.status?.statusCategory?.key === 'done')
+      .catch(() => false),
   ]);
   if (!stored.ok) return { available: false, text: stored.unverified ? UNVERIFIED_TEXT : UNAVAILABLE };
   const lane = decision?.lane ? (settings.lanes.find((l) => l.key === decision.lane) ?? null) : null;
@@ -91,7 +96,7 @@ export async function buildView(issueId: string, accountId: string): Promise<Age
   const latest = agentWork ? latestRun(stored.runs, decidedAt) : null;
   const states: Record<string, ReviewState> = {};
   if (reviews.ok) {
-    for (const r of stored.runs.filter((x) => x.decidedAt === decidedAt)) states[r.id] = reviewState(r, stored.runs, reviews.reviews, decidedAt);
+    for (const r of stored.runs.filter((x) => x.decidedAt === decidedAt)) states[r.id] = reviewState(r, stored.runs, reviews.reviews, decidedAt, done);
   }
   const blocker = !reviews.ok ? ('unverified' in reviews && reviews.unverified ? UNVERIFIED_TEXT : REVIEWS_UNAVAILABLE) : reviewBlocker({ run: latest, accountId, canEdit: edit });
   const review: ReviewPanel = {

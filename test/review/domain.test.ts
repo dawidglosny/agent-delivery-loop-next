@@ -137,6 +137,12 @@ describe('reviewState (computed, never stored)', () => {
     expect(reviewState(runs[0]!, runs, [], D1)).toMatchObject({ kind: 'awaiting', label: 'Awaiting review', appearance: 'inprogress' });
   });
 
+  it('after Done says "Not reviewed", and the run can still be reviewed (kind stays awaiting)', () => {
+    const s = reviewState(runs[0]!, runs, [], D1, true);
+    expect(s).toMatchObject({ kind: 'awaiting', label: 'Not reviewed', appearance: 'default' });
+    expect(s.text).toMatch(/^Moved to Done without a review sign-off/);
+  });
+
   it('shows the latest verdict and counts superseded ones', () => {
     const reviews = [review('a', { verdict: 'changes-requested', note: 'Add a test' }), review('bb')];
     expect(reviewState(runs[0]!, runs, reviews, D1)).toMatchObject({ kind: 'approved', label: 'Approved', earlier: 1, reviewedBy: 'reviewer' });

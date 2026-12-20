@@ -54,7 +54,7 @@ export const AgentRun = ({ decidedAt }: { decidedAt: string }) => {
         <ReviewLine s={stateOf(latest)!} hideText={!rv.canReview && !!rv.reviewNote && stateOf(latest)!.kind === 'awaiting'} />
       )}
       {rv.canReview ? (
-        <Inline space="space.100">
+        <Inline space="space.100" shouldWrap>
           <Button appearance="primary" onClick={() => setVerdict('approved')}>
             Approve
           </Button>
@@ -84,7 +84,7 @@ export const AgentRun = ({ decidedAt }: { decidedAt: string }) => {
       {latest ? <RunCard r={latest}>{latestReview}</RunCard> : <Text>{res.noRuns}</Text>}
       {earlier.length > 0 && (
         <Stack space="space.100">
-          <Inline>
+          <Inline shouldWrap>
             <Button appearance="subtle" onClick={() => setShowEarlier(!showEarlier)}>
               {showEarlier ? 'Hide earlier runs' : `Earlier runs (${earlier.length})`}
             </Button>
@@ -103,7 +103,7 @@ export const AgentRun = ({ decidedAt }: { decidedAt: string }) => {
         </Text>
       )}
       {res.canRecord ? (
-        <Inline>
+        <Inline shouldWrap>
           <Button onClick={() => setOpen(true)}>Record run result</Button>
         </Inline>
       ) : (

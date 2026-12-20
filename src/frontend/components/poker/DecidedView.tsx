@@ -20,16 +20,16 @@ export const DecidedView = ({ s, view, lanes, canFacilitate, busy, call, header,
       {header}
       {d ? (
         <Stack space="space.100">
-          <Inline space="space.100" alignBlock="center">
+          <Inline space="space.100" alignBlock="center" shouldWrap>
             <Lozenge appearance="success" isBold>
               {decisionLabel(d, true, lanes.find((l) => l.key === d.lane)?.name)}
             </Lozenge>
-            <Text size="small" color="color.text.subtle">{`${d.consensusPct}% consensus · ${d.voteCount} votes`}</Text>
+            <Text size="small" color="color.text.subtle">{`${d.consensusPct}% consensus · ${d.voteCount} ${d.voteCount === 1 ? 'vote' : 'votes'}`}</Text>
           </Inline>
           <Text>{paramsText(d, lanes)}</Text>
           {d.option !== 'human' && <FitLine fit={laneFit(lanes.find((l) => l.key === d.lane), view.readiness)} />}
           {d.note && <Text>{`Note: ${d.note}`}</Text>}
-          <Inline space="space.050" alignBlock="center">
+          <Inline space="space.050" alignBlock="center" shouldWrap>
             <Text size="small" color="color.text.subtle">
               Decided by
             </Text>
@@ -66,7 +66,7 @@ export const DecidedView = ({ s, view, lanes, canFacilitate, busy, call, header,
               The decision is removed from the work item, so it leaves JQL and the Delegation board. The session and its
               votes are deleted too. Recorded runs and reviews stay. This can't be undone.
             </Text>
-            <Inline space="space.100">
+            <Inline space="space.100" shouldWrap>
               <Button
                 appearance="danger"
                 isDisabled={busy}
@@ -83,7 +83,7 @@ export const DecidedView = ({ s, view, lanes, canFacilitate, busy, call, header,
             </Inline>
           </SectionMessage>
         ) : (
-          <Inline space="space.100">
+          <Inline space="space.100" shouldWrap>
             <Button onClick={() => void call('reopen')} isDisabled={busy}>
               Reopen
             </Button>

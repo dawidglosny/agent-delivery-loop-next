@@ -3,6 +3,7 @@ import {
   criterionReason,
   criterionStatus,
   domainList,
+  riskNote,
   gapCopy,
   projectionText,
   relativeTime,
@@ -148,5 +149,20 @@ describe('panel copy', () => {
     expect(relativeTime('2026-12-17T09:00:00Z', now)).toBe('3 h ago');
     expect(relativeTime('2026-12-13T12:00:00Z', now)).toBe('4 d ago');
     expect(relativeTime('garbage', now)).toBe('just now');
+  });
+});
+
+describe('riskNote: the band cap and the lane guard, said together', () => {
+  it('capped: says it cannot be Agent-ready', () => {
+    expect(riskNote(['payments', 'auth', 'personal-data'], true)).toMatch(/so it can't be Agent-ready: a person reviews it\.$/);
+  });
+  it('below the cap: names both rules so they never look inconsistent', () => {
+    const n = riskNote(['payments'], false)!;
+    expect(n).toMatch(/^Touches payments\./);
+    expect(n).toMatch(/capped only from 3 sensitive areas/);
+    expect(n).toMatch(/autonomous lane only with a human reviewer/);
+  });
+  it('no sensitive areas: no note', () => {
+    expect(riskNote([], false)).toBeNull();
   });
 });

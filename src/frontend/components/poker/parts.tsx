@@ -7,7 +7,7 @@ import type { SessionView } from '../../../poker/domain/view';
 export const Participants = ({ s }: { s: NonNullable<SessionView['session']> }) => (
   <Inline space="space.150" shouldWrap>
     {s.participants.map((p) => (
-      <Inline key={p.accountId} space="space.050" alignBlock="center">
+      <Inline key={p.accountId} space="space.050" alignBlock="center" shouldWrap>
         <User accountId={p.accountId} />
         <Lozenge appearance={p.hasVoted ? 'success' : 'default'}>{p.hasVoted ? 'Voted' : 'Waiting'}</Lozenge>
       </Inline>

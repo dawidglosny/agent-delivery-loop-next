@@ -82,7 +82,7 @@ export const PokerSession = () => {
         <ReadinessLine r={v.readiness} note={v.readinessNote} />
         {Notice}
         {canAct ? (
-          <Inline>
+          <Inline shouldWrap>
             <Button appearance="primary" onClick={() => void call('startSession')} isDisabled={busy}>
               Start Task Poker
             </Button>
@@ -105,7 +105,7 @@ export const PokerSession = () => {
             ? 'The votes are discarded. The earlier decision stays on the work item.'
             : 'The votes are discarded and no decision is saved.'}
         </Text>
-        <Inline space="space.100">
+        <Inline space="space.100" shouldWrap>
           <Button
             appearance="danger"
             isDisabled={busy}
@@ -122,7 +122,7 @@ export const PokerSession = () => {
         </Inline>
       </SectionMessage>
     ) : (
-      <Inline>
+      <Inline shouldWrap>
         <Button appearance="subtle" isDisabled={busy} onClick={() => setConfirmCancel(true)}>
           Cancel session
         </Button>

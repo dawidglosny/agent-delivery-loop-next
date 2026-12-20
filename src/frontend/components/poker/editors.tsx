@@ -86,7 +86,7 @@ export const OptionCards = ({
             isDisabled={disabled}
             onClick={() => onChange(o.value)}
           >
-            <Inline space="space.075" alignBlock="center">
+            <Inline space="space.075" alignBlock="center" shouldWrap>
               <Icon glyph={o.icon} label="" color={value === o.value ? 'color.icon.selected' : 'color.icon'} />
               <Text weight="medium" color={value === o.value ? 'color.text.selected' : 'color.text'}>
                 {o.label}

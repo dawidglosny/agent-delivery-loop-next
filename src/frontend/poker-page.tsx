@@ -35,7 +35,7 @@ const App = () => {
     setBusy(true);
     try {
       const r = (await invoke('project.scoreMissing')) as Envelope<{ queued: number }>;
-      setNotice(r.ok ? `Scoring ${r.data.queued} work item(s) in the background. Refresh in a few seconds.` : r.error.message);
+      setNotice(r.ok ? r.data.queued === 0 ? 'Nothing to score: every listed work item is up to date.' : `Scoring ${r.data.queued} ${r.data.queued === 1 ? 'work item' : 'work items'} in the background. Refresh in a few seconds.` : r.error.message);
     } catch {
       setNotice("Couldn't start scoring. Retry.");
     } finally {

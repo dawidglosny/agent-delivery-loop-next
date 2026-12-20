@@ -1,6 +1,7 @@
 // UI copy for AI-Fit, generated from result IDs (the property stays language-neutral, spec §8.1).
 // Pure module: used by the panel, the collapsed status and the Rovo actions.
 import type { Band, CriterionId, CriterionResult, Gap, RiskDomain, StoredResult } from './engine/types';
+import { RISK_CAP_DOMAINS } from './engine/rubric';
 
 export type LozengeAppearance = 'default' | 'inprogress' | 'moved' | 'new' | 'removed' | 'success';
 
@@ -39,6 +40,17 @@ const DOMAIN_LABEL: Record<RiskDomain, string> = {
   'data-migration': 'data migration',
   infrastructure: 'infrastructure',
 };
+
+/**
+ * What the sensitive areas mean, in one sentence. Two rules meet here and both are stated, so they
+ * never look inconsistent: AI-Fit caps the band only from RISK_CAP_DOMAINS areas, while Task Poker's
+ * lane guard needs a human reviewer for any one of them in an autonomous lane.
+ */
+export function riskNote(domains: RiskDomain[], bandCapped: boolean): string | null {
+  if (bandCapped) return `Touches ${domainList(domains)}, so it can't be Agent-ready: a person reviews it.`;
+  if (!domains.length) return null;
+  return `Touches ${domainList(domains)}. The band is capped only from ${RISK_CAP_DOMAINS} sensitive areas, but Task Poker sends this work item to an autonomous lane only with a human reviewer.`;
+}
 
 export const domainList = (domains: RiskDomain[]): string => {
   const names = domains.map((d) => DOMAIN_LABEL[d]);

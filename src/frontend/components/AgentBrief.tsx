@@ -90,7 +90,7 @@ export const AgentBrief = () => {
   return (
     <>
       <Stack space="space.050">
-        <Inline space="space.100" alignBlock="center">
+        <Inline space="space.100" alignBlock="center" shouldWrap>
           <Button appearance="primary" iconBefore="send" onClick={() => void show()}>
             Hand off to agent
           </Button>

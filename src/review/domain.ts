@@ -167,7 +167,8 @@ const verdictsFor = (run: Run, reviews: Review[]) =>
  * The review state of a run: a verdict counts only while its run is the latest run of the
  * current decision. A newer run or a re-decide makes it "out of date"; it is never carried over.
  */
-export function reviewState(run: Run, runs: Run[], reviews: Review[], decidedAt: string | null): ReviewState {
+/** `done`: the work item is in a Done status, so an unreviewed run is no longer "awaiting" in words (the board says the same). */
+export function reviewState(run: Run, runs: Run[], reviews: Review[], decidedAt: string | null, done = false): ReviewState {
   const latest = latestRun(runs, decidedAt);
   const verdicts = verdictsFor(run, reviews);
   const last = verdicts.at(-1) ?? null;
@@ -194,6 +195,10 @@ export function reviewState(run: Run, runs: Run[], reviews: Review[], decidedAt:
   if (run.status !== 'completed') return { ...base, kind: 'nothing-to-review', label: 'Nothing to review', appearance: 'default', text: 'The run did not complete.' };
   if (latest?.id !== run.id || run.decidedAt !== decidedAt) {
     return { ...base, kind: 'none', label: 'Not reviewed', appearance: 'default', text: 'A newer run was recorded before this one was reviewed.' };
+  }
+  if (done) {
+    // Still reviewable (kind stays "awaiting"), but the work item has landed: say so instead of "awaiting".
+    return { ...base, kind: 'awaiting', label: 'Not reviewed', appearance: 'default', text: 'Moved to Done without a review sign-off. A person with edit permission can still review this run.' };
   }
   return { ...base, kind: 'awaiting', label: 'Awaiting review', appearance: 'inprogress', text: 'A person with edit permission reviews this run.' };
 }
