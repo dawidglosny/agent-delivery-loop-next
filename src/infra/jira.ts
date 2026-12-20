@@ -161,6 +161,12 @@ export const jira = {
       .map((v) => v.created as string);
   },
 
+  /** The outward description of a link type ("blocks" for Blocks), as JQL `linkedIssues` names it; null when no type has that name. */
+  async linkTypeOutward(as: As, name: string): Promise<string | null> {
+    const r = await call<{ issueLinkTypes?: { name?: string; outward?: string }[] }>(as, route`/rest/api/3/issueLinkType`);
+    return (r?.issueLinkTypes ?? []).find((t) => t.name === name)?.outward ?? null;
+  },
+
   /** Ids of every status in the Done category. */
   async doneStatusIds(as: As): Promise<Set<string>> {
     const r = await call<{ id?: string; statusCategory?: { key?: string } }[]>(as, route`/rest/api/3/status`);

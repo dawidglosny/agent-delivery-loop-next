@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const searchIds = vi.fn();
+const linkTypeOutward = vi.fn(async (_as: string, _name: string): Promise<string | null> => 'blocks');
 const push = vi.fn();
 const trackOutcome = vi.fn();
 
@@ -15,14 +16,14 @@ vi.mock('@forge/events', () => ({
   InvocationErrorCode: { FUNCTION_UPSTREAM_RATE_LIMITED: 'RATE', FUNCTION_RETRY_REQUEST: 'RETRY' },
 }));
 vi.mock('../../src/infra/jira', () => ({
-  jira: { searchIds: (...a: unknown[]) => searchIds(...a) },
+  jira: { searchIds: (...a: unknown[]) => searchIds(...a), linkTypeOutward: (as: string, name: string) => linkTypeOutward(as, name) },
   JiraError: class JiraError extends Error {
     constructor(readonly status: number) {
       super(`status ${status}`);
     }
   },
 }));
-vi.mock('../../src/infra/store', () => ({ loadSettings: async () => ({}) }));
+vi.mock('../../src/infra/store', () => ({ loadSettings: async () => ({ blockingLinkTypeName: 'Blocks' }) }));
 vi.mock('../../src/aifit/service', () => ({ scoreForIssue: vi.fn() }));
 vi.mock('../../src/outcome/service', () => ({ trackOutcome: (...a: unknown[]) => trackOutcome(...a) }));
 
@@ -32,6 +33,7 @@ import { JiraError } from '../../src/infra/jira';
 describe('jobsConsumer', () => {
   beforeEach(() => {
     for (const f of [searchIds, push, trackOutcome]) f.mockReset();
+    linkTypeOutward.mockClear();
   });
 
   it('never treats an unknown job kind as a dependents job', async () => {
@@ -57,5 +59,20 @@ describe('jobsConsumer', () => {
     searchIds.mockResolvedValue(['7', '8']);
     await jobsConsumer({ body: { kind: 'dependents', issueKey: 'KAN-1' } });
     expect(push).toHaveBeenCalledWith([{ body: { kind: 'rescore', issueId: '7' } }, { body: { kind: 'rescore', issueId: '8' } }]);
+  });
+
+  it('finds dependents by the outward name of the blocking link type in settings', async () => {
+    linkTypeOutward.mockResolvedValueOnce('stops "work" on');
+    searchIds.mockResolvedValue([]);
+    await jobsConsumer({ body: { kind: 'dependents', issueKey: 'KAN-1' } });
+    expect(linkTypeOutward).toHaveBeenCalledWith('app', 'Blocks');
+    expect(searchIds).toHaveBeenCalledWith('app', 'issue in linkedIssues("KAN-1", "stops \\"work\\" on")', 100);
+  });
+
+  it('queues nothing when the blocking link type does not exist', async () => {
+    linkTypeOutward.mockResolvedValueOnce(null);
+    await jobsConsumer({ body: { kind: 'dependents', issueKey: 'KAN-1' } });
+    expect(searchIds).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
   });
 });
