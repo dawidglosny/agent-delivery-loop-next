@@ -23,7 +23,7 @@ import ForgeReconciler, {
 import { invoke } from '@forge/bridge';
 import type { ProjectRow, ProjectView } from '../project/resolvers';
 import { QUICK_WIN_MAX_GAPS, type Group } from '../rovo/format';
-import { BAND_APPEARANCE, BAND_LABEL } from '../aifit/copy';
+import { BAND_APPEARANCE, BAND_LABEL, domainList } from '../aifit/copy';
 import { outcomeLine, reworkSourceText } from '../outcome/domain';
 import type { LaneRecord } from '../outcome/lanes';
 import { AgentBoard } from './components/AgentBoard';
@@ -101,14 +101,26 @@ const DecisionCell = ({
 };
 
 const ScoreCell = ({ r }: { r: ProjectRow }) => {
+  if (r.empty) {
+    return (
+      <Tooltip content="No description and no acceptance criteria. It is not scored, and the average leaves it out.">
+        <Lozenge>No description</Lozenge>
+      </Tooltip>
+    );
+  }
   if (r.score === null || !r.band) return <Text color="color.text.subtle">—</Text>;
   return (
     <Inline space="space.050" alignBlock="center">
       <Lozenge appearance={BAND_APPEARANCE[r.band]} isBold>
         {String(r.score)}
       </Lozenge>
+      {r.stale && (
+        <Tooltip content="Scored with an older rubric. Opening the work item, or Re-score outdated above, updates it.">
+          <Lozenge>Outdated</Lozenge>
+        </Tooltip>
+      )}
       {r.bandCapped && (
-        <Tooltip content="Band capped by risk: human review required">
+        <Tooltip content={r.capDomains.length ? `Band capped by risk: touches ${domainList(r.capDomains)}, human review required` : 'Band capped by risk: human review required'}>
           <Lozenge appearance="removed">Risk</Lozenge>
         </Tooltip>
       )}
@@ -218,7 +230,8 @@ const toTableRow = (r: ProjectRow) => ({
   key: r.id,
   cells: [
     {
-      key: r.key,
+      // Sort by the number, so KAN-2 comes before KAN-10 (the board shows one project).
+      key: Number(r.key.split('-').pop()) || 0,
       content: (
         <Stack space="space.0">
           <Link href={`/browse/${r.key}`}>{r.key}</Link>
@@ -265,9 +278,14 @@ const App = () => {
 
   const scoreMissing = async () => {
     setBusy(true);
-    const r = (await invoke('project.scoreMissing')) as Envelope<{ queued: number }>;
-    setBusy(false);
-    setNotice(r.ok ? `Scoring ${r.data.queued} work item(s) in the background. Refresh in a few seconds.` : r.error.message);
+    try {
+      const r = (await invoke('project.scoreMissing')) as Envelope<{ queued: number }>;
+      setNotice(r.ok ? `Scoring ${r.data.queued} work item(s) in the background. Refresh in a few seconds.` : r.error.message);
+    } catch {
+      setNotice("Couldn't start scoring. Retry.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (!res) return <Spinner label="Loading work items" />;
@@ -284,6 +302,8 @@ const App = () => {
   const count = (g: Group | 'all') => (g === 'all' ? rows.length : rows.filter((r) => r.group === g).length);
   const shown = filter === 'all' ? rows : rows.filter((r) => r.group === filter);
   const unscored = count('unscored');
+  const stale = rows.filter((r) => r.stale).length;
+  const toScore = unscored + stale;
   const scored = rows.filter((r) => r.score !== null);
   const avg = scored.length ? Math.round(scored.reduce((a, r) => a + (r.score ?? 0), 0) / scored.length) : null;
 
@@ -295,9 +315,9 @@ const App = () => {
           Which open work items are ready to hand to an AI agent, what to fix first, and what the team decided in Task Poker.
         </Text>
         <Inline space="space.100">
-          {unscored > 0 && (
+          {toScore > 0 && (
             <Button onClick={() => void scoreMissing()} isDisabled={busy}>
-              {`Score ${unscored} unscored`}
+              {unscored === 0 ? `Re-score ${stale} outdated` : stale === 0 ? `Score ${unscored} unscored` : `Score ${toScore} unscored or outdated`}
             </Button>
           )}
           <Button appearance="subtle" iconBefore="refresh" onClick={() => void load()} isDisabled={busy}>
@@ -372,7 +392,7 @@ const App = () => {
               )}
               <Stack space="space.050">
                 <Text size="small" color="color.text.subtle">
-                  {`AI-Fit bands: ${BAND_LABEL.agent} ≥ 80 · ${BAND_LABEL.hybrid} 60–79 · ${BAND_LABEL.human} < 60. Risk = band capped by risk: human review required.`}
+                  {`AI-Fit bands: ${BAND_LABEL.agent} ≥ ${res.data.thresholds.agent} · ${BAND_LABEL.hybrid} ${res.data.thresholds.hybrid}–${res.data.thresholds.agent - 1} · ${BAND_LABEL.human} < ${res.data.thresholds.hybrid}. Risk = band capped by risk (payments, auth, personal data…): human review required.`}
                 </Text>
                 <Text size="small" color="color.text.subtle">
                   {`Groups: Ready for an agent = decided for an agent and not handed off yet, or ${BAND_LABEL.agent} · Quick wins = ${BAND_LABEL.hybrid}, ${QUICK_WIN_MAX_GAPS} gaps or fewer from ${BAND_LABEL.agent} · Needs refinement = other ${BAND_LABEL.hybrid}, ${BAND_LABEL.human}, or a lane that can't take it · Keep human = decided for a human, or Risk · In delivery = handed off: follow it on Agent work.`}

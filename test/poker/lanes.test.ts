@@ -303,7 +303,17 @@ describe('lanes on the board and in Rovo', () => {
     note: '',
     ...over,
   });
-  const scored = { bandCapped: false, isEmpty: false, criteria: [], gaps: [], score: 85, band: 'agent', projectedScore: 85 } as never;
+  const scored = {
+    bandCapped: false,
+    isEmpty: false,
+    criteria: [],
+    gaps: [],
+    score: 85,
+    band: 'agent',
+    gapCount: 0,
+    projectedScore: 85,
+    index: { score: 85, band: 'agent', gapCount: 0, projectedScore: 85 },
+  } as never;
   const capped = { bandCapped: true, isEmpty: false, criteria: [{ domains: ['payments'] }], gaps: [], score: 70, band: 'hybrid', projectedScore: 70 } as never;
 
   it('decisionLaneState only reads decided decisions', () => {
@@ -341,5 +351,33 @@ describe('lanes on the board and in Rovo', () => {
     const ok = toRow({ id: '1', key: 'KAN-1', properties: { 'next.taskpoker.decision': prop(), 'next.aifit.result': scored } }, LANES);
     expect(ok.laneState).toMatchObject({ status: 'ok', name: 'Tests', reason: null });
     expect(toRow({ id: '2', key: 'KAN-2' }).laneState).toBeNull();
+  });
+
+  it('the board row marks a score from an older rubric (QA M7)', () => {
+    const v = (rubricVersion: number) => ({ ...(scored as object), rubricVersion }) as never;
+    expect(toRow({ id: '1', key: 'KAN-1', properties: { 'next.aifit.result': v(1006) } }, [], false, 1007).stale).toBe(true);
+    expect(toRow({ id: '1', key: 'KAN-1', properties: { 'next.aifit.result': v(1007) } }, [], false, 1007).stale).toBe(false);
+    expect(toRow({ id: '1', key: 'KAN-1' }, [], false, 1007).stale).toBe(false);
+  });
+
+  it('an empty work item shows no score, needs no scoring and stays out of the average (QA M3)', () => {
+    const empty = { ...(scored as object), isEmpty: true, score: 52, band: 'human', index: undefined } as never;
+    const row = toRow({ id: '1', key: 'KAN-1', properties: { 'next.aifit.result': empty } }, [], false, 1007);
+    expect(row).toMatchObject({ score: null, band: null, projectedScore: null, empty: true, group: 'needsWork' });
+    // Re-scored with the current rubric and no JQL copy: not outdated.
+    expect(toRow({ id: '1', key: 'KAN-1', properties: { 'next.aifit.result': { ...(empty as object), rubricVersion: 1007 } } }, [], false, 1007).stale).toBe(false);
+  });
+
+  it('a score saved before its JQL copy is outdated until re-scored (QA M3)', () => {
+    const old = { ...(scored as object), rubricVersion: 1007, index: undefined } as never;
+    expect(toRow({ id: '1', key: 'KAN-1', properties: { 'next.aifit.result': old } }, [], false, 1007).stale).toBe(true);
+    const leftOnEmpty = { ...(scored as object), rubricVersion: 1007, isEmpty: true } as never;
+    expect(toRow({ id: '1', key: 'KAN-1', properties: { 'next.aifit.result': leftOnEmpty } }, [], false, 1007).stale).toBe(true);
+  });
+
+  it('the board row says why the band is capped', () => {
+    const twice = { ...(capped as object), criteria: [{ domains: ['payments'] }, { domains: ['payments', 'auth'] }] } as never;
+    expect(toRow({ id: '1', key: 'KAN-1', properties: { 'next.aifit.result': twice } }).capDomains).toEqual(['payments', 'auth']);
+    expect(toRow({ id: '1', key: 'KAN-1', properties: { 'next.aifit.result': scored } }).capDomains).toEqual([]);
   });
 });

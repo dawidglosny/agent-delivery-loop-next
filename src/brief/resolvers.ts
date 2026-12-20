@@ -4,10 +4,28 @@ import { jira, JiraError } from '../infra/jira';
 import { hashAccount, takeRateLimit } from '../infra/store';
 import { briefComment, briefFor } from './service';
 import { markDispatched } from '../dispatch/service';
+import { readDispatch } from '../dispatch/domain';
+import { loadTrusted } from '../ledger/service';
+import { loadDecision } from '../run/service';
 
 type Ctx = { accountId?: string; extension?: { issue?: { id?: string | number } } };
 
-export type BriefView = { available: true; title: string; text: string } | { available: false; message: string };
+/** The hand-off already recorded for the current decision, if any: the buttons start from it. */
+export type BriefDispatch = { via: string; at: string } | null;
+
+export type BriefView = { available: true; title: string; text: string; dispatch: BriefDispatch } | { available: false; message: string };
+
+/** The dispatch marker of the current decision; null when there is none or it can't be read. */
+async function currentDispatch(issueId: string): Promise<BriefDispatch> {
+  const [decision, raw] = await Promise.all([
+    loadDecision(issueId),
+    // The stored copy, not the property: a marker written outside the app does not count.
+    loadTrusted('dispatch', issueId, 'user').catch(() => undefined),
+  ]);
+  const r = readDispatch(raw);
+  if (!decision || !r.ok || !r.dispatch || r.dispatch.decidedAt !== decision.decidedAt) return null;
+  return { via: r.dispatch.via, at: r.dispatch.at };
+}
 
 const fail = (code: string, message: string) => ({ ok: false as const, error: { code, message } });
 const log = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry));
@@ -30,7 +48,9 @@ export function registerBriefResolvers(resolver: Resolver) {
     try {
       const b = await briefFor(id, 'user');
       log({ fn: 'brief.get', code: b.ok ? 'OK' : b.reason });
-      const data: BriefView = b.ok ? { available: true, title: b.title, text: b.text } : { available: false, message: b.message };
+      const data: BriefView = b.ok
+        ? { available: true, title: b.title, text: b.text, dispatch: await currentDispatch(id).catch(() => null) }
+        : { available: false, message: b.message };
       return { ok: true as const, data };
     } catch (e) {
       return errorOf('brief.get', e, "Couldn't build the agent brief. Retry.");

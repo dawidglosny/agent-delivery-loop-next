@@ -1,5 +1,5 @@
 // Agent brief: the hand-off after a Task Poker decision for an agent or hybrid.
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Button,
   CodeBlock,
@@ -14,8 +14,10 @@ import {
   Stack,
   Text,
 } from '@forge/react';
+import { localDay } from '../../shared/index-date';
 import { invoke } from '@forge/bridge';
 import type { BriefView } from '../../brief/resolvers';
+import { viaText } from '../../dispatch/domain';
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 
@@ -25,9 +27,15 @@ export const AgentBrief = () => {
   const [posting, setPosting] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [marked, setMarked] = useState(false);
+  /** The brief was added as a comment (here, or earlier for this decision): never post it twice. */
+  const [posted, setPosted] = useState(false);
+  /** Set before the first await: a double click never sends a second call (QA M1). */
+  const inFlight = useRef(false);
 
   /** After copying the brief into an agent: record the hand-off for the board. */
   const mark = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setPosting(true);
     try {
       const r = (await invoke('brief.markDispatched')) as Envelope<{ dispatched: boolean }>;
@@ -36,6 +44,7 @@ export const AgentBrief = () => {
     } catch {
       setNotice({ ok: false, text: "Couldn't mark it as dispatched. Retry." });
     } finally {
+      inFlight.current = false;
       setPosting(false);
     }
   };
@@ -44,15 +53,21 @@ export const AgentBrief = () => {
     setOpen(true);
     setView(null);
     setNotice(null);
-    setMarked(false);
     try {
-      setView((await invoke('brief.get')) as Envelope<BriefView>);
+      const r = (await invoke('brief.get')) as Envelope<BriefView>;
+      setView(r);
+      // Start from the hand-off already recorded for this decision.
+      const d = r.ok && r.data.available ? r.data.dispatch : null;
+      setMarked(!!d);
+      if (d?.via === 'brief-comment') setPosted(true);
     } catch {
       setView({ ok: false, error: { code: 'INTERNAL', message: "Couldn't build the agent brief. Retry." } });
     }
   };
 
   const post = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setPosting(true);
     try {
       const r = (await invoke('brief.post')) as Envelope<{ posted: boolean; dispatched?: boolean }>;
@@ -61,10 +76,13 @@ export const AgentBrief = () => {
           ? { ok: true, text: r.data.dispatched ? 'Added to the work item as a comment, and marked as dispatched.' : 'Added to the work item as a comment.' }
           : { ok: false, text: r.error.message },
       );
+      if (r.ok) setPosted(true);
       if (r.ok && r.data.dispatched) setMarked(true);
     } catch {
-      setNotice({ ok: false, text: "Couldn't add the brief as a comment. Retry." });
+      // The comment may have been added before the error: say so instead of inviting a second post.
+      setNotice({ ok: false, text: "Couldn't confirm the comment. Check the work item's comments before adding it again." });
     } finally {
+      inFlight.current = false;
       setPosting(false);
     }
   };
@@ -106,6 +124,9 @@ export const AgentBrief = () => {
                   get-agent-brief.
                 </Text>
                 <CodeBlock text={view.data.text} language="markdown" shouldWrapLongLines />
+                {!notice && view.data.dispatch && (
+                  <Text size="small" color="color.text.subtle">{`Already handed off on ${localDay(view.data.dispatch.at)}: ${viaText(view.data.dispatch.via)}.`}</Text>
+                )}
                 {notice && (
                   <SectionMessage appearance={notice.ok ? 'success' : 'error'}>
                     <Text>{notice.text}</Text>
@@ -124,8 +145,8 @@ export const AgentBrief = () => {
               </Button>
             )}
             {view?.ok && view.data.available && (
-              <Button appearance="primary" onClick={() => void post()} isDisabled={posting || notice?.text.startsWith('Added') === true}>
-                {notice?.text.startsWith('Added') ? 'Added' : 'Add to work item'}
+              <Button appearance="primary" onClick={() => void post()} isDisabled={posting || posted}>
+                {posted ? 'Added' : 'Add to work item'}
               </Button>
             )}
           </ModalFooter>

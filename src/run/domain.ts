@@ -232,11 +232,15 @@ export function validateRun(input: unknown, ctx: RunContext): RunOutcome<{ run: 
 
 /**
  * A retried save keeps its id. An id that belongs to someone else's run gets the fresh id instead,
- * so nobody can overwrite another person's run by sending its id.
+ * so nobody can overwrite another person's run by sending its id. A run that already has a verdict
+ * is never rewritten either: the save becomes a new run, which makes that verdict out of date.
+ * `reviewed` is null when the verdicts could not be read; then no stored run is rewritten (fail closed).
  */
-export function claimId(existing: Run[], run: Run, freshId: string): Run {
+export function claimId(existing: Run[], run: Run, freshId: string, reviewed: ReadonlySet<string> | null = new Set()): Run {
   const taken = existing.find((r) => r.id === run.id);
-  return taken && taken.recordedBy !== run.recordedBy ? { ...run, id: freshId } : run;
+  if (!taken) return run;
+  const locked = taken.recordedBy !== run.recordedBy || reviewed === null || reviewed.has(taken.id);
+  return locked ? { ...run, id: freshId } : run;
 }
 
 /**
@@ -250,7 +254,8 @@ export function appendRun(existing: Run[], run: Run): RunsProperty {
   return build(runs);
 }
 
-export type ReadRuns = { ok: true; runs: Run[] } | { ok: false };
+/** `unverified`: the runs have no stored copy in the app (see ledger/domain): nothing counts. */
+export type ReadRuns = { ok: true; runs: Run[] } | { ok: false; unverified?: true };
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
@@ -268,13 +273,16 @@ export function readRuns(raw: unknown): ReadRuns {
   if (raw === undefined || raw === null) return { ok: true, runs: [] };
   if (typeof raw !== 'object' || Array.isArray(raw)) return { ok: false };
   const p = raw as Record<string, unknown>;
+  if (p.unverified === true) return { ok: false, unverified: true };
   if (typeof p.schemaVersion === 'number' && p.schemaVersion > RUNS_SCHEMA_VERSION) return { ok: false };
   if (!Array.isArray(p.runs)) return { ok: false };
   const runs: Run[] = [];
   for (const r of p.runs) {
-    if (!r || typeof r !== 'object') continue;
+    // An entry without an id or time can't be read: the whole value is unreadable, so a save never
+    // writes it back without that entry (fail closed, like a newer schema).
+    if (!r || typeof r !== 'object') return { ok: false };
     const o = r as Record<string, unknown>;
-    if (!str(o.id) || !str(o.recordedAt)) continue;
+    if (!str(o.id) || !str(o.recordedAt)) return { ok: false };
     runs.push({
       id: str(o.id),
       decidedAt: str(o.decidedAt),
