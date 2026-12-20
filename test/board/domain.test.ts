@@ -7,6 +7,7 @@ import type { Decision } from '../../src/poker/domain/types';
 import { appendRun, type Run } from '../../src/run/domain';
 import { appendReview, type Review } from '../../src/review/domain';
 import { toDispatch } from '../../src/dispatch/domain';
+import { UNVERIFIED, UNVERIFIED_TEXT } from '../../src/ledger/domain';
 import {
   buildBoard,
   COLUMN_LABEL,
@@ -301,6 +302,36 @@ describe('stateOf: blocked work and rework on Landed (QA M6, L18)', () => {
       'Done on 2026-12-15 without review. Reopened after Done 2 times before this.',
     );
     expect(card({ done: true, outcome: outcome() }).reason).toBe('Done on 2026-12-15, no run recorded.');
+  });
+});
+
+describe('stateOf: data with no stored copy in the app', () => {
+  const tag = { label: 'Run data unverified', appearance: 'moved', tooltip: UNVERIFIED_TEXT, explain: true };
+  const reason = 'Run, review or hand-off data was not recorded through the app. Check the work item.';
+
+  it('runs, verdicts or the hand-off marker without a stored copy: Needs attention, tagged, with its own reason', () => {
+    for (const over of [{ runs: UNVERIFIED }, { reviews: UNVERIFIED }, { dispatch: UNVERIFIED }] as Partial<BoardInput>[]) {
+      const c = card(over);
+      expect(c).toMatchObject({ column: 'attention', reason });
+      expect(c.tags).toContainEqual(tag);
+    }
+  });
+
+  it('unverified runs next to trusted verdicts still fail closed', () => {
+    const c = card({ runs: UNVERIFIED, reviews: reviews(review()) });
+    expect(c).toMatchObject({ column: 'attention', reason });
+  });
+
+  it('Done keeps Landed and shows the tag', () => {
+    const c = card({ done: true, outcome: outcome(), runs: UNVERIFIED });
+    expect(c.column).toBe('landed');
+    expect(c.tags).toContainEqual(tag);
+  });
+
+  it('garbled data keeps the unreadable reason and no tag', () => {
+    const c = card({ runs: 'garbled' });
+    expect(c.reason).toContain('unreadable');
+    expect(c.tags.some((t) => t.label === 'Run data unverified')).toBe(false);
   });
 });
 
