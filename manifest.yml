@@ -132,8 +132,7 @@ modules:
       conversationStarters:
         - Which work items in the active sprint can we hand to an agent?
         - What should we fix first before delegating?
-        - Is TP-14 ready for an agent?
-        - Give me the agent brief for TP-14
+        - Which work items are ready with only a gap or two to fix?
       actions:
         - get-readiness
         - get-delegation
@@ -152,7 +151,7 @@ modules:
           title: Work item key
           type: string
           required: true
-          description: The Jira work item key, for example TP-14
+          description: The Jira work item key, for example ABC-123
     - key: get-delegation
       name: Get delegation decision (Next)
       function: rovo-get-delegation
@@ -164,7 +163,7 @@ modules:
           title: Work item key
           type: string
           required: true
-          description: The Jira work item key, for example TP-14
+          description: The Jira work item key, for example ABC-123
     - key: get-agent-brief
       name: Get agent brief (Next)
       function: rovo-get-agent-brief
@@ -178,7 +177,7 @@ modules:
           title: Work item key
           type: string
           required: true
-          description: The Jira work item key, for example TP-14
+          description: The Jira work item key, for example ABC-123
     - key: list-delegation-candidates
       name: List delegation candidates (Next)
       function: rovo-list-candidates

@@ -3,7 +3,7 @@
 import type { StoredResult } from '../aifit/engine/types';
 import type { DecisionProperty } from '../poker/domain/property';
 import { isRoutable, type LaneState } from '../poker/domain/lanes';
-import { BAND_LABEL, CRITERION_NAME, gapCopy } from '../aifit/copy';
+import { BAND_LABEL, CRITERION_NAME, gapCopy, rubricLabel } from '../aifit/copy';
 import { openBlockers } from '../board/domain';
 import { countedScore } from '../aifit/score-index';
 
@@ -77,7 +77,7 @@ export function readinessText(key: string, r: StoredResult | null): string {
     }
     lines.push(`Projected score after the fixes: ${r.projectedScore}.`);
   }
-  lines.push(`Scored ${r.scoredAt}, rubric ${r.rubricVersion}.`);
+  lines.push(`Scored ${r.scoredAt}, rubric ${rubricLabel(r.rubricVersion)}.`);
   return lines.join('\n');
 }
 
@@ -112,7 +112,7 @@ export function candidatesText(projectKey: string, scope: string, items: Candida
         ? 'not scored'
         : r.isEmpty
           ? 'no description, not scored'
-          : `AI-Fit ${r.score}${r.gaps.length ? `, ${r.gaps.length} gap(s), projected ${r.projectedScore}` : ''}`;
+          : `AI-Fit ${r.score}${r.gaps.length ? `, ${r.gaps.length} ${r.gaps.length === 1 ? 'gap' : 'gaps'}, projected ${r.projectedScore}` : ''}`;
       const blockers = c.handedOff ? [] : openBlockers(r);
       const blocked = blockers.length ? `; blocked by ${blockers.join(', ')} (open): finish the blocking work before handing off` : '';
       out.push(`- ${c.key} "${c.summary.slice(0, 80)}": ${score}; ${decisionText(c.decision)}${blocked}`);

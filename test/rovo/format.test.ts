@@ -96,6 +96,8 @@ describe('Rovo grouping (spec delta §6)', () => {
     expect(text).toContain('TP-14: AI-Fit 72/100, Ready with gaps.');
     expect(text).toContain('Projected score after the fixes: 95.');
     expect(readinessText('TP-9', null)).toContain('has not scored');
+    // The same vX.Y the AI-Fit panel shows, never the raw stored number (e.g. 1008).
+    expect(text).toMatch(/rubric v\d+\.\d+\.$/m);
   });
 
   it('candidates text groups items in a fixed order', () => {
@@ -105,7 +107,7 @@ describe('Rovo grouping (spec delta §6)', () => {
       { key: 'TP-3', summary: 'Unscored', readiness: null, decision: null },
     ]);
     expect(text.indexOf('Ready for an agent')).toBeLessThan(text.indexOf('Quick wins'));
-    expect(text).toContain('- TP-14 "Registration": AI-Fit 72, 2 gap(s), projected 95; no team decision yet');
+    expect(text).toContain('- TP-14 "Registration": AI-Fit 72, 2 gaps, projected 95; no team decision yet');
     expect(text).toContain('Not scored yet');
     expect(candidatesText('TP', 'active sprint', [])).toBe('No open work items found in TP (active sprint).');
   });

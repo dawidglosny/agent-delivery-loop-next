@@ -113,7 +113,7 @@ export const jira = {
     call<{ id: string; name: string; custom: boolean; schema?: { type?: string; custom?: string } }[]>('user', route`/rest/api/3/field`),
 
   listProjects: () =>
-    call<{ values?: { id: string; key: string; name: string }[] }>('user', route`/rest/api/3/project/search?maxResults=50&orderBy=name`).then(
+    call<{ values?: { id: string; key: string; name: string }[] }>('user', route`/rest/api/3/project/search?maxResults=50&orderBy=name&typeKey=software`).then(
       (r) => r?.values ?? [],
     ),
 

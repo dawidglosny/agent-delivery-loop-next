@@ -28,7 +28,7 @@ const normKey = (v: unknown) => (typeof v === 'string' ? v.trim().toUpperCase() 
 
 export async function rovoGetReadiness(payload: { issueKey?: unknown }) {
   const key = normKey(payload?.issueKey);
-  if (!KEY.test(key)) return 'Give me a work item key such as TP-14.';
+  if (!KEY.test(key)) return 'Give me a work item key such as ABC-123.';
   try {
     const r = await getReadiness(key, 'fresh', 'user');
     log({ fn: 'rovoGetReadiness', code: r ? 'OK' : 'NOT_SCORED' });
@@ -40,7 +40,7 @@ export async function rovoGetReadiness(payload: { issueKey?: unknown }) {
 
 export async function rovoGetDelegation(payload: { issueKey?: unknown }) {
   const key = normKey(payload?.issueKey);
-  if (!KEY.test(key)) return 'Give me a work item key such as TP-14.';
+  if (!KEY.test(key)) return 'Give me a work item key such as ABC-123.';
   try {
     const fetched = await jira.getIssue<{ id: string; properties?: Record<string, unknown> }>('user', key, ['summary'], [
       DECISION_PROPERTY_KEY,
@@ -56,7 +56,7 @@ export async function rovoGetDelegation(payload: { issueKey?: unknown }) {
     const lanes = (await loadSettings()).lanes.map(toLaneRef);
     const lines = [`${key}: ${decisionText(d, decisionLaneState(d, lanes, r))}.`];
     if (d?.note) lines.push(`Note: ${d.note}`);
-    if (d?.status === 'decided') lines.push(`Decided ${d.decidedAt.slice(0, 10)} after ${d.voteCount} vote(s) in round ${d.round}.`);
+    if (d?.status === 'decided') lines.push(`Decided ${d.decidedAt.slice(0, 10)} after ${d.voteCount} ${d.voteCount === 1 ? 'vote' : 'votes'} in round ${d.round}.`);
     if (r) lines.push(`AI-Fit ${r.score}/100 (${r.band}).`);
     const run = d?.status === 'decided' ? latestRunText(issue!.properties?.[RUNS_PROPERTY_KEY], d.decidedAt) : null;
     if (run) lines.push(run);
@@ -105,11 +105,14 @@ export async function rovoListCandidates(payload: { projectKey?: unknown; sprint
 
 export async function rovoGetAgentBrief(payload: { issueKey?: unknown }) {
   const key = normKey(payload?.issueKey);
-  if (!KEY.test(key)) return 'Give me a work item key such as TP-14.';
+  if (!KEY.test(key)) return 'Give me a work item key such as ABC-123.';
   try {
     const b = await briefFor(key, 'user');
     log({ fn: 'rovoGetAgentBrief', code: b.ok ? 'OK' : b.reason });
-    return b.ok ? b.text : `${key}: ${b.message}`;
+    if (b.ok) return b.text;
+    // Say what unblocks it: without a team decision there is never a brief (fail closed).
+    const next = b.reason === 'NO_DECISION' ? ' Open the work item, run Task Poker and finalize an agent or hybrid decision, then ask again.' : '';
+    return `${key}: ${b.message}${next}`;
   } catch (e) {
     return errorText(e, key);
   }
