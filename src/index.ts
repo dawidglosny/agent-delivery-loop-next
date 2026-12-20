@@ -11,6 +11,7 @@ import { registerRunResolvers } from './run/resolvers';
 import { registerReviewResolvers } from './review/resolvers';
 import { DECISION_PROPERTY_KEY, statusLozenge, type DecisionProperty } from './poker/domain/property';
 import * as pokerStore from './poker/store';
+import { currentVotes } from './poker/domain/session';
 import { statusFor } from './aifit/copy';
 import type { StoredResult } from './aifit/engine/types';
 import { jira } from './infra/jira';
@@ -37,8 +38,7 @@ export const pokerStatus = async (payload: DynamicPropsPayload) => {
   try {
     const session = await pokerStore.getSession(String(issueId));
     if (session?.state === 'VOTING') {
-      const votes = await pokerStore.listVotes(session.id, session.round);
-      const voted = votes.filter((v) => session.participantIds.includes(v.voterId)).length;
+      const voted = currentVotes(session, await pokerStore.listVotes(session.id, session.round)).length;
       const l = statusLozenge('VOTING', { voted, total: session.participantIds.length });
       return lozenge(l.label, l.appearance);
     }

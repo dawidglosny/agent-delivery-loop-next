@@ -2,21 +2,37 @@
 // Simpler than Custom Entities and enough for v1: lists read the issue property via JQL.
 import { kvs, WhereConditions } from '@forge/kvs';
 import type { Session, Vote } from './domain/types';
+import { hashAccount } from '../infra/store';
 
 const sessionKey = (issueId: string) => `tp:session:${issueId}`;
 const votePrefix = (sessionId: string, round?: number) => `tp:vote:${sessionId}:${round === undefined ? '' : `${round}:`}`;
-const voteKey = (sessionId: string, round: number, voterId: string) => `${votePrefix(sessionId, round)}${voterId}`;
+// The voter's account ID is hashed in the key (it stays in the value, which the server reads).
+const voteKey = (sessionId: string, round: number, voterId: string) => `${votePrefix(sessionId, round)}${hashAccount(voterId)}`;
+/** Votes written before the key was hashed: read through the prefix, removed when the voter votes again. */
+const legacyVoteKey = (sessionId: string, round: number, voterId: string) => `${votePrefix(sessionId, round)}${voterId}`;
 
 export type StoredVote = Vote & { round: number; updatedAt: string };
 
 export const getSession = (issueId: string) => kvs.get<Session>(sessionKey(issueId));
-export const putSession = (s: Session) => kvs.set(sessionKey(s.issueId), s);
+export const revOf = (s: Session | null | undefined): number | null => (s ? (s.rev ?? 0) : null);
 
-export const putVote = (sessionId: string, v: StoredVote) => kvs.set(voteKey(sessionId, v.round, v.voterId), v);
-export const getVote = (sessionId: string, round: number, voterId: string) =>
-  kvs.get<StoredVote>(voteKey(sessionId, round, voterId));
-export const deleteVote = (sessionId: string, round: number, voterId: string) =>
-  kvs.delete(voteKey(sessionId, round, voterId));
+/**
+ * Writes `next` only when the stored session still has revision `expected` (null: there must be
+ * no session yet), and bumps the revision. False when another call changed it first. Plain KVS
+ * keys have no compare-and-set, so a window of one read remains; it is milliseconds instead of a
+ * whole resolver call.
+ */
+export async function replaceSession(next: Session, expected: number | null): Promise<Session | null> {
+  if (revOf(await getSession(next.issueId)) !== expected) return null;
+  const saved = { ...next, rev: (expected ?? 0) + 1 };
+  await kvs.set(sessionKey(next.issueId), saved);
+  return saved;
+}
+
+export async function putVote(sessionId: string, v: StoredVote) {
+  await kvs.set(voteKey(sessionId, v.round, v.voterId), v);
+  await kvs.delete(legacyVoteKey(sessionId, v.round, v.voterId));
+}
 
 async function listByPrefix<T>(prefix: string): Promise<{ key: string; value: T }[]> {
   const out: { key: string; value: T }[] = [];

@@ -11,6 +11,7 @@ import {
   newSession,
   nextRound,
   reopen,
+  restoreDecided,
   resolveRole,
   reveal,
   startTimer,
@@ -25,6 +26,7 @@ import { DEFAULT_POKER_SETTINGS as SETTINGS, type ErrorCode, type Role, type Ses
 import { validateNote, validateParams, validateParticipants } from './domain/validation';
 import { classifyMissingScore, type MissingScore } from './domain/missing-score';
 import { toSessionView, type ReadinessSummary, type SessionView } from './domain/view';
+import { openBlockers } from '../board/domain';
 import * as store from './store';
 import { gateReadiness, getReadiness } from '../shared/readiness';
 import { laneEvidence, type Evidence } from '../outcome/lanes';
@@ -49,11 +51,14 @@ const fail = (code: ErrorCode, message: string, field?: string): PokerEnvelope<n
 
 const log = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry));
 
-/** Permission cache: 60 s per user and issue within a warm instance (spec §3.1). */
+/**
+ * Permission cache: 60 s per user and issue within a warm instance (spec §3.1). Reads only:
+ * an action that changes something (`fresh`) always asks Jira, so a revoked permission stops it at once.
+ */
 const permCache = new Map<string, { at: number; canEdit: boolean; canAdmin: boolean; canBrowse: boolean }>();
-async function permissions(issueId: string, accountId: string) {
+async function permissions(issueId: string, accountId: string, fresh: boolean) {
   const key = `${issueId}:${accountId}`;
-  const hit = permCache.get(key);
+  const hit = fresh ? undefined : permCache.get(key);
   if (hit && Date.now() - hit.at < 60_000) return hit;
   const p = await jira.myPermissions(issueId, ['EDIT_ISSUES', 'ADMINISTER_PROJECTS', 'BROWSE_PROJECTS']);
   const value = { at: Date.now(), canEdit: !!p.EDIT_ISSUES, canAdmin: !!p.ADMINISTER_PROJECTS, canBrowse: !!p.BROWSE_PROJECTS };
@@ -83,12 +88,13 @@ type Loaded = {
 const laneCtx = (l: Pick<Loaded, 'lanes' | 'stored'>): LaneContext => ({ lanes: l.lanes, readiness: toGuardReadiness(l.stored) });
 
 /** Loads everything a resolver needs and applies the lazy timer (TP-FR-32). */
-async function load(ctx: Ctx, payload: { issueId?: unknown }): Promise<Loaded | PokerEnvelope<never>> {
+async function load(ctx: Ctx, fresh: boolean): Promise<Loaded | PokerEnvelope<never>> {
   const accountId = ctx.accountId;
-  const issueId = ctx.extension?.issue?.id ?? (typeof payload?.issueId === 'string' ? payload.issueId : undefined);
+  // Only the panel's own context names the work item: a payload never picks another one.
+  const issueId = ctx.extension?.issue?.id;
   if (!accountId || issueId === undefined) return fail('VALIDATION', 'Open Task Poker from a work item.');
   const id = String(issueId);
-  const perms = await permissions(id, accountId);
+  const perms = await permissions(id, accountId, fresh);
   if (!perms.canBrowse) return fail('FORBIDDEN', "You don't have permission to do this.");
 
   const now = new Date().toISOString();
@@ -99,8 +105,10 @@ async function load(ctx: Ctx, payload: { issueId?: unknown }): Promise<Loaded | 
   if (session) {
     const timed = applyTimer(session, votes, SETTINGS, now, laneCtx({ lanes, stored }));
     if (timed !== session) {
-      await store.putSession(timed);
-      session = timed;
+      // Only when nobody changed the session since this read; otherwise show what is stored now.
+      const saved = await store.replaceSession(timed, store.revOf(session));
+      session = saved ?? (await store.getSession(id)) ?? null;
+      if (!saved) votes = session ? currentVotes(session, await store.listVotes(session.id, session.round)) : [];
     }
   }
   const role = resolveRole({ accountId, facilitatorId: session?.facilitatorId ?? null, canEdit: perms.canEdit, canAdmin: perms.canAdmin });
@@ -146,7 +154,16 @@ async function missingScore(l: Loaded): Promise<MissingScore> {
 function readiness(r: Readiness): ReadinessSummary {
   if (!r) return null;
   const capDomains = r.criteria.flatMap((c) => c.domains ?? []);
-  return { score: r.score, band: r.band, bandCapped: r.bandCapped, gapCount: r.gapCount, capDomains, paths: r.paths, isEmpty: r.isEmpty };
+  return {
+    score: r.score,
+    band: r.band,
+    bandCapped: r.bandCapped,
+    gapCount: r.gapCount,
+    capDomains,
+    paths: r.paths,
+    isEmpty: r.isEmpty,
+    blockers: openBlockers(r),
+  };
 }
 
 async function view(l: Loaded, session: Session | null, votes?: Vote[], background = false): Promise<PokerEnvelope<SessionView>> {
@@ -178,6 +195,14 @@ function guard(l: Loaded, action: Action): PokerEnvelope<never> | null {
   return r.ok ? null : fail(r.error.code, r.error.message);
 }
 
+const CHANGED = () => fail('INVALID_STATE', 'This session has changed. Refreshing…');
+
+/** Saves a change to the session this call read; null when another call changed it first. */
+const save = (l: Loaded, next: Session) => store.replaceSession(next, store.revOf(l.session));
+
+/** The session is still the one this call read (checked before a work item property is written). */
+const stillCurrent = async (l: Loaded) => store.revOf(await store.getSession(l.issueId)) === store.revOf(l.session);
+
 function roundGuard(l: Loaded, round: unknown): PokerEnvelope<never> | null {
   if (l.session && typeof round === 'number' && round !== l.session.round) return fail('ROUND_MISMATCH', 'This session has changed. Refreshing…');
   return null;
@@ -185,11 +210,14 @@ function roundGuard(l: Loaded, round: unknown): PokerEnvelope<never> | null {
 
 type Handler = (l: Loaded, payload: Record<string, unknown>) => Promise<PokerEnvelope<unknown>>;
 
+/** Resolvers that only read: they may use cached permissions. Every other one checks them fresh. */
+const READS = new Set(['getSession', 'laneEvidence']);
+
 function define(resolver: Resolver, name: string, handler: Handler) {
   resolver.define(`poker.${name}`, async ({ payload, context }) => {
     const p = (payload ?? {}) as Record<string, unknown>;
     try {
-      const l = await load(context as Ctx, p);
+      const l = await load(context as Ctx, !READS.has(name));
       if (isError(l)) return l;
       const out = await handler(l, p);
       log({ action: name, issueId: l.issueId, sessionId: l.session?.id, round: l.session?.round, code: out.ok ? 'OK' : out.error.code });
@@ -238,8 +266,9 @@ export function registerPokerResolvers(resolver: Resolver) {
     if (l.session) return view(l, l.session, l.votes); // idempotent (TP-FR-03)
     const ids = validateParticipants(p.participantIds, SETTINGS);
     if (!ids.ok) return fail(ids.error.code, ids.error.message, ids.error.field);
-    const s = newSession({ id: randomUUID(), issueId: l.issueId, projectId: l.projectId, facilitatorId: l.accountId, participantIds: ids.value, now: l.now });
-    await store.putSession(s);
+    const created = await save(l, newSession({ id: randomUUID(), issueId: l.issueId, projectId: l.projectId, facilitatorId: l.accountId, participantIds: ids.value, now: l.now }));
+    if (!created) return CHANGED(); // someone else started one a moment ago
+    const s = created;
     return view({ ...l, role: l.role === 'admin' ? 'admin' : 'facilitator' }, s, []);
   });
 
@@ -251,10 +280,23 @@ export function registerPokerResolvers(resolver: Resolver) {
     if (!check.ok) return fail(check.error.code, check.error.message);
     const params = validateParams(p, SETTINGS, laneCtx(l));
     if (!params.ok) return fail(params.error.code, params.error.message, params.error.field);
+    // The vote counts only while the round is still open: a reveal or a new round since this read wins.
+    let current = await store.getSession(l.issueId);
+    if (!current || current.state !== 'VOTING' || current.round !== s.round) return CHANGED();
     await store.putVote(s.id, { voterId: l.accountId, ...params.value, round: s.round, updatedAt: l.now });
-    const joined = withParticipant(s, l.accountId);
-    if (joined !== s) await store.putSession({ ...joined, updatedAt: l.now });
-    return view(l, joined);
+    // Joining rewrites the session: retry on a fresh read so a parallel change is kept, not overwritten.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const joined = withParticipant(current, l.accountId);
+      if (joined === current) break;
+      const saved = await store.replaceSession({ ...joined, updatedAt: l.now }, store.revOf(current));
+      if (saved) {
+        current = saved;
+        break;
+      }
+      current = await store.getSession(l.issueId);
+      if (!current || current.state !== 'VOTING' || current.round !== s.round) return CHANGED();
+    }
+    return view(l, current);
   });
 
   define(resolver, 'reveal', async (l, p) => {
@@ -262,7 +304,7 @@ export function registerPokerResolvers(resolver: Resolver) {
     if (denied) return denied;
     const r = reveal(l.session!, l.votes, SETTINGS, l.now, laneCtx(l));
     if (!r.ok) return fail(r.error.code, r.error.message);
-    if (r.value !== l.session) await store.putSession(r.value);
+    if (r.value !== l.session && !(await save(l, r.value))) return CHANGED();
     return view(l, r.value, l.votes);
   });
 
@@ -270,7 +312,7 @@ export function registerPokerResolvers(resolver: Resolver) {
     const denied = guard(l, action);
     if (denied) return denied;
     const s = nextRound(l.session!, l.now);
-    await store.putSession(s);
+    if (!(await save(l, s))) return CHANGED();
     await store.deleteVotes(s.id, l.session!.round).catch(() => undefined); // old votes are ignored anyway
     return view(l, s, []);
   };
@@ -282,7 +324,7 @@ export function registerPokerResolvers(resolver: Resolver) {
     if (denied) return denied;
     const r = startTimer(l.session!, typeof p.seconds === 'number' ? p.seconds : 0, l.now);
     if (!r.ok) return fail(r.error.code, r.error.message, r.error.field);
-    await store.putSession(r.value);
+    if (!(await save(l, r.value))) return CHANGED();
     return view(l, r.value, l.votes);
   });
 
@@ -298,6 +340,8 @@ export function registerPokerResolvers(resolver: Resolver) {
     const note = validateNote(p.note);
     if (!note.ok) return fail(note.error.code, note.error.message, note.error.field);
     const decision = buildDecision(l.session!, params.value, note.value, l.accountId, l.now);
+    // Checked before the property is written: a revote or reset since this read is never finalized.
+    if (!(await stillCurrent(l))) return CHANGED();
     try {
       // The property is written before the session becomes DECIDED (TP-FR-26).
       await jira.setProperty('app', l.issueId, DECISION_PROPERTY_KEY, toProperty(decision));
@@ -305,7 +349,7 @@ export function registerPokerResolvers(resolver: Resolver) {
       return fail('PROPERTY_WRITE_FAILED', "Couldn't save the decision to the work item. Retry.");
     }
     const s = markDecided(l.session!, decision, l.now);
-    await store.putSession(s);
+    if (!(await save(l, s))) return CHANGED();
     // A human estimate goes to the story points field too, when one is configured.
     if (decision.option === 'human' && typeof decision.storyPoints === 'number') {
       const fieldId = l.storyPointsFieldId;
@@ -323,10 +367,18 @@ export function registerPokerResolvers(resolver: Resolver) {
     const denied = guard(l, 'reopen');
     if (denied) return denied;
     const s = reopen(l.session!, l.now);
+    if (!(await stillCurrent(l))) return CHANGED();
     if (s.decision) {
-      await jira.setProperty('app', l.issueId, DECISION_PROPERTY_KEY, toProperty(s.decision, 'voting')).catch(() => undefined);
+      // Fail closed: while the property still says "decided", the brief, dispatch and runs keep
+      // routing the old decision. So the session reopens only after the property is updated.
+      try {
+        await jira.setProperty('app', l.issueId, DECISION_PROPERTY_KEY, toProperty(s.decision, 'voting'));
+      } catch (e) {
+        log({ fn: 'reopen', code: 'PROPERTY_WRITE_FAILED', status: e instanceof JiraError ? e.status : undefined });
+        return fail('PROPERTY_WRITE_FAILED', "Couldn't reopen: the decision on the work item could not be updated, so it still stands. Retry.");
+      }
     }
-    await store.putSession(s);
+    if (!(await save(l, s))) return CHANGED();
     return view(l, s, []);
   });
 
@@ -334,13 +386,39 @@ export function registerPokerResolvers(resolver: Resolver) {
     const denied = guard(l, 'cancel');
     if (denied) return denied;
     const earlier = l.session?.decision ?? null;
-    await store.deleteSession(l.issueId);
+    if (!(await stillCurrent(l))) return CHANGED();
     const failed = (code: string) => (e: unknown) => log({ fn: 'cancel', code, status: e instanceof JiraError ? e.status : undefined });
-    if (p.clearDecision === true) await jira.deleteProperty('app', l.issueId, DECISION_PROPERTY_KEY).catch(failed('CLEAR_FAILED'));
-    // Cancelling a reopened session keeps the earlier decision: mark it decided again.
-    else if (earlier) {
-      await jira.setProperty('app', l.issueId, DECISION_PROPERTY_KEY, toProperty(earlier, 'decided')).catch(failed('RESTORE_FAILED'));
+    if (p.clearDecision === true) {
+      // Fail closed: the decision is cleared before the session goes, so a failed clear never
+      // leaves a decision on the work item that the panel no longer shows. A missing one is fine.
+      try {
+        await jira.deleteProperty('app', l.issueId, DECISION_PROPERTY_KEY);
+      } catch (e) {
+        if (!(e instanceof JiraError && e.status === 404)) {
+          failed('CLEAR_FAILED')(e);
+          return fail('PROPERTY_WRITE_FAILED', "Couldn't clear the decision on the work item. Nothing was changed. Retry.");
+        }
+      }
     }
+    // Cancelling a reopened session keeps the earlier decision: mark it decided again, and put the
+    // session back to DECIDED so the panel shows the decision (and its brief) again.
+    const restored = p.clearDecision !== true && earlier ? restoreDecided(l.session!, l.now) : null;
+    if (p.clearDecision !== true && earlier) {
+      try {
+        await jira.setProperty('app', l.issueId, DECISION_PROPERTY_KEY, toProperty(earlier, 'decided'));
+      } catch (e) {
+        // The property still says "voting", which routes nothing: keep the session as it is.
+        failed('RESTORE_FAILED')(e);
+        return fail('PROPERTY_WRITE_FAILED', "Couldn't restore the earlier decision on the work item. Nothing was changed. Retry.");
+      }
+    }
+    if (restored) {
+      for (let round = restored.round + 1; round <= l.session!.round; round++) await store.deleteVotes(restored.id, round);
+      const saved = await save(l, restored);
+      if (!saved) return CHANGED();
+      return view(l, saved);
+    }
+    await store.deleteSession(l.issueId);
     return view(l, null, []);
   });
 }

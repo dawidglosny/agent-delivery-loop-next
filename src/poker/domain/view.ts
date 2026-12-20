@@ -14,6 +14,8 @@ export type ReadinessSummary = {
   /** Files the work item names, for the lane-fit warning. Missing on results saved before the check. */
   paths?: PathHint[];
   isEmpty?: boolean;
+  /** Open work items that block this one (C4.1), for the decided view's warning. Missing on older envelopes. */
+  blockers?: string[];
 } | null;
 
 export type SessionView = {

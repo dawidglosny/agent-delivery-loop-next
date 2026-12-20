@@ -1,0 +1,124 @@
+// Two calls on one Task Poker session must not overwrite each other's change: every session
+// write is checked against the revision the call read.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Session } from '../../src/poker/domain/types';
+
+// `onSessionRead[n]` runs before the n-th read of the session key: it plays another call's write.
+const kv = vi.hoisted(() => ({ map: new Map<string, unknown>(), reads: 0, onSessionRead: {} as Record<number, () => void> }));
+vi.mock('@forge/kvs', () => ({
+  kvs: {
+    get: async (k: string) => {
+      if (k === 'tp:session:1') kv.onSessionRead[++kv.reads]?.();
+      return kv.map.get(k);
+    },
+    set: async (k: string, v: unknown) => void kv.map.set(k, v),
+    delete: async (k: string) => void kv.map.delete(k),
+    batchDelete: async (ks: { key: string }[]) => ks.forEach((k) => kv.map.delete(k.key)),
+    query: () => {
+      let prefix = '';
+      const q = {
+        where: (_: string, c: { prefix: string }) => ((prefix = c.prefix), q),
+        limit: () => q,
+        cursor: () => q,
+        getMany: async () => ({ results: [...kv.map.entries()].filter(([k]) => k.startsWith(prefix)).map(([key, value]) => ({ key, value })) }),
+      };
+      return q;
+    },
+  },
+  WhereConditions: { beginsWith: (prefix: string) => ({ prefix }) },
+}));
+vi.mock('../../src/infra/jira', () => ({
+  jira: {
+    myPermissions: async () => ({ EDIT_ISSUES: true, ADMINISTER_PROJECTS: false, BROWSE_PROJECTS: true }),
+    getIssue: async () => ({ fields: {} }),
+    getProperty: async () => null,
+    setProperty: vi.fn(async () => undefined),
+  },
+  JiraError: class extends Error {},
+}));
+vi.mock('../../src/infra/store', () => ({ loadSettings: async () => ({ lanes: [] }), hashAccount: (s: string) => `h-${s}` }));
+vi.mock('../../src/shared/readiness', () => ({ getReadiness: async () => null, gateReadiness: async () => null }));
+
+import { registerPokerResolvers } from '../../src/poker/resolvers';
+import { getSession, replaceSession } from '../../src/poker/store';
+
+const handlers = new Map<string, (r: { payload?: unknown; context: unknown }) => Promise<any>>();
+registerPokerResolvers({ define: (n: string, f: any) => handlers.set(n, f) } as never);
+const ctx = (accountId: string) => ({ accountId, extension: { issue: { id: '1', key: 'KAN-1' }, project: { id: '10' } } });
+const call = (name: string, accountId: string, payload?: unknown) => handlers.get(`poker.${name}`)!({ payload, context: ctx(accountId) });
+
+const at = '2026-12-01T10:00:00.000Z';
+const voting = (over: Partial<Session> = {}): Session => ({
+  id: 's1',
+  issueId: '1',
+  projectId: '10',
+  state: 'VOTING',
+  round: 1,
+  facilitatorId: 'fac',
+  participantIds: ['fac'],
+  timerEndsAt: null,
+  revealedAt: null,
+  result: null,
+  decision: null,
+  history: [],
+  createdAt: at,
+  updatedAt: at,
+  ...over,
+});
+
+describe('revision-checked session writes', () => {
+  beforeEach(() => {
+    kv.map.clear();
+    kv.reads = 0;
+    kv.onSessionRead = {};
+  });
+  const stored = () => kv.map.get('tp:session:1') as Session;
+
+  it('replaceSession writes only on the expected revision and bumps it', async () => {
+    expect(await replaceSession(voting(), null)).toMatchObject({ rev: 1 });
+    expect(await replaceSession(voting({ round: 2 }), null)).toBeNull(); // one exists already
+    expect(await replaceSession(voting({ round: 2 }), 0)).toBeNull(); // stale revision
+    expect(await replaceSession(voting({ round: 2 }), 1)).toMatchObject({ round: 2, rev: 2 });
+    // Older sessions without a revision read as revision 0.
+    kv.map.set('tp:session:1', voting());
+    expect(await replaceSession(voting({ round: 3 }), 0)).toMatchObject({ rev: 1 });
+  });
+
+  it('a vote that arrives after a reveal is refused and stores nothing', async () => {
+    kv.map.set('tp:session:1', voting({ participantIds: ['fac', 'voter'] }));
+    // Read 1 is the call's load (VOTING); before read 2 (the re-check) the facilitator reveals.
+    kv.onSessionRead[2] = () => kv.map.set('tp:session:1', { ...stored(), state: 'REVEALED', rev: 1 });
+    const r = await call('castVote', 'voter', { option: 'human', round: 1 });
+    expect(r).toMatchObject({ ok: false, error: { code: 'INVALID_STATE' } });
+    expect([...kv.map.keys()].some((k) => k.startsWith('tp:vote:'))).toBe(false);
+    expect(stored().state).toBe('REVEALED');
+  });
+
+  it('a new voter joins without undoing a change that landed first', async () => {
+    kv.map.set('tp:session:1', voting());
+    // Before the join's revision check (read 3), someone else joins: the join retries on a fresh read.
+    kv.onSessionRead[3] = () => kv.map.set('tp:session:1', { ...stored(), participantIds: ['fac', 'other'], rev: 1 });
+    const r = await call('castVote', 'voter', { option: 'human', round: 1 });
+    expect(r.ok).toBe(true);
+    expect(stored().participantIds).toEqual(['fac', 'other', 'voter']);
+    expect(kv.map.has('tp:vote:s1:1:h-voter')).toBe(true);
+  });
+
+  it('a reveal on a session changed since the read asks to refresh and keeps that change', async () => {
+    kv.map.set('tp:session:1', voting({ rev: 4 }));
+    await kv.map.set('tp:vote:s1:1:h-fac', { voterId: 'fac', option: 'human', round: 1, updatedAt: at });
+    // Before the reveal's revision check, a reset starts round 2.
+    kv.onSessionRead[2] = () => kv.map.set('tp:session:1', { ...stored(), round: 2, rev: 5 });
+    const r = await call('reveal', 'fac', { round: 1 });
+    expect(r).toMatchObject({ ok: false, error: { code: 'INVALID_STATE' } });
+    expect(stored()).toMatchObject({ state: 'VOTING', round: 2, rev: 5 });
+  });
+
+  it('two people starting a session at once: the second one is asked to refresh', async () => {
+    // Both calls read "no session"; the other one writes first, before this call's revision check.
+    kv.onSessionRead[2] = () => kv.map.set('tp:session:1', { ...voting({ id: 'other' }), rev: 1 });
+    const r = await call('startSession', 'fac', { participantIds: [] });
+    expect(r).toMatchObject({ ok: false, error: { code: 'INVALID_STATE' } });
+    expect(stored().id).toBe('other');
+  });
+});

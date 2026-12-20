@@ -85,6 +85,11 @@ export type Session = {
   history: HistoryItem[];
   createdAt: string;
   updatedAt: string;
+  /**
+   * Write counter: a write only lands when the stored session still has the revision the call
+   * read, so two calls never overwrite each other's change. Missing on older sessions (= 0).
+   */
+  rev?: number;
 };
 
 export type PokerSettings = {
