@@ -165,7 +165,7 @@ export function buildBrief(i: BriefInput): Brief {
   lines.push(`- Token budget: up to ${budget(d.tokenBudget)} tokens`);
   lines.push(`- Iteration limit: ${d.iterationLimit}`);
   lines.push(`- Review: ${reviewer} before merge`);
-  lines.push(`- Consensus: ${d.consensusPct}% of ${d.voteCount} vote(s), decided ${d.decidedAt.slice(0, 10)}`);
+  lines.push(`- Consensus: ${d.consensusPct}% of ${d.voteCount} ${d.voteCount === 1 ? 'vote' : 'votes'}, decided ${d.decidedAt.slice(0, 10)}`);
   if (d.note.trim()) lines.push(`- Team note: ${d.note.trim()}`);
 
   lines.push('');
