@@ -7,6 +7,7 @@ import { markDispatched } from '../dispatch/service';
 import { readDispatch } from '../dispatch/domain';
 import { loadTrusted } from '../ledger/service';
 import { loadDecision } from '../run/service';
+import { canEditIssue } from '../infra/permissions';
 
 type Ctx = { accountId?: string; extension?: { issue?: { id?: string | number } } };
 
@@ -71,10 +72,7 @@ export function registerBriefResolvers(resolver: Resolver) {
       await jira.addComment('user', id, briefComment(b.title, b.text));
       // The comment is the hand-off: record it for the board. A failed marker never fails the post.
       // Only someone with Edit permission moves the work item on the board (commenting alone is not enough).
-      const canEdit = await jira
-        .myPermissions(id, ['EDIT_ISSUES'])
-        .then((p) => !!p.EDIT_ISSUES)
-        .catch(() => false);
+      const canEdit = await canEditIssue(id);
       const marked = !canEdit
         ? false
         : await markDispatched(id, ctx.accountId, 'brief-comment').catch((e) => {
@@ -94,8 +92,7 @@ export function registerBriefResolvers(resolver: Resolver) {
     const id = issueIdOf(ctx);
     if (!id || !ctx.accountId) return fail('VALIDATION', 'Open the brief from a work item.');
     try {
-      const perms = await jira.myPermissions(id, ['EDIT_ISSUES']);
-      if (!perms.EDIT_ISSUES) return fail('FORBIDDEN', 'You need edit permission on this work item to mark it as dispatched.');
+      if (!(await canEditIssue(id))) return fail('FORBIDDEN', 'You need edit permission on this work item to mark it as dispatched.');
       const b = await briefFor(id, 'user');
       if (!b.ok) return fail('VALIDATION', b.message);
       if (!(await takeRateLimit(`dispatch:rl:${id}:${hashAccount(ctx.accountId)}`, 10_000))) {

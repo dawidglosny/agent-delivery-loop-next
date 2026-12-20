@@ -22,6 +22,7 @@ import { loadDecision, loadRuns, saveRun } from './service';
 import { UNVERIFIED_TEXT } from '../ledger/domain';
 import { AI_REVIEW_NOTE, latestRun, MAX_NOTE, reviewBlocker, reviewState, type ReviewState } from '../review/domain';
 import { loadReviews } from '../review/service';
+import { canEditIssue } from '../infra/permissions';
 
 type Ctx = { accountId?: string; extension?: { issue?: { id?: string | number } } };
 
@@ -69,17 +70,12 @@ const issueIdOf = (ctx: Ctx) => {
 const statusOf = (e: unknown) => (e instanceof JiraError ? e.status : undefined);
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 
-async function canEdit(issueId: string) {
-  const p = await jira.myPermissions(issueId, ['EDIT_ISSUES']);
-  return !!p.EDIT_ISSUES;
-}
-
 export async function buildView(issueId: string, accountId: string): Promise<AgentRunView> {
   const [decision, stored, settings, edit, reviews] = await Promise.all([
     loadDecision(issueId),
     loadRuns(issueId),
     loadSettings(),
-    canEdit(issueId),
+    canEditIssue(issueId),
     loadReviews(issueId).catch(() => ({ ok: false as const })),
   ]);
   if (!stored.ok) return { available: false, text: stored.unverified ? UNVERIFIED_TEXT : UNAVAILABLE };
@@ -163,7 +159,7 @@ export function registerRunResolvers(resolver: Resolver) {
     const id = issueIdOf(ctx);
     if (!id || !ctx.accountId) return fail('VALIDATION', 'Open the run results from a work item.');
     try {
-      if (!(await canEdit(id))) return fail('FORBIDDEN', 'You need edit permission on this work item to record a run.');
+      if (!(await canEditIssue(id))) return fail('FORBIDDEN', 'You need edit permission on this work item to record a run.');
       const p = (payload ?? {}) as { run?: unknown; id?: unknown };
       const [decision, settings] = await Promise.all([loadDecision(id), loadSettings()]);
       const lane = decision?.lane ? settings.lanes.find((l) => l.key === decision.lane) : undefined;

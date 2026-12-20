@@ -29,6 +29,9 @@ export async function onIssueEvent(event: JiraEvent) {
   log({ fn: 'onIssueEvent', eventType: event.eventType, issueId: event.issue?.id, jobs: plan.jobs.map((j) => j.kind) });
 }
 
+/** A value for a double-quoted JQL string. */
+const jqlString = (v: string) => v.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+
 async function run(job: Job) {
   if (job.kind === 'rescore') {
     const out = await scoreForIssue(job.issueId, await loadSettings(), { as: 'app' });
@@ -44,8 +47,15 @@ async function run(job: Job) {
     log({ fn: 'jobsConsumer', code: 'UNKNOWN_KIND' }); // a job from a newer version: never guess what it means
     return;
   }
-  // Issues this one blocks, i.e. dependents whose C4.1 may have changed.
-  const ids = await jira.searchIds('app', `issue in linkedIssues("${job.issueKey}", "blocks")`, 100);
+  // Issues this one blocks, i.e. dependents whose C4.1 may have changed. The link type is the
+  // admin's setting, and JQL names it by its outward description, which a site can rename.
+  const settings = await loadSettings();
+  const outward = await jira.linkTypeOutward('app', settings.blockingLinkTypeName);
+  if (!outward) {
+    log({ fn: 'jobsConsumer', kind: job.kind, code: 'LINK_TYPE_MISSING' });
+    return;
+  }
+  const ids = await jira.searchIds('app', `issue in linkedIssues("${jqlString(job.issueKey)}", "${jqlString(outward)}")`, 100);
   await enqueue(ids.map((issueId) => ({ kind: 'rescore', issueId })));
   log({ fn: 'jobsConsumer', kind: job.kind, issueKey: job.issueKey, queued: ids.length });
 }

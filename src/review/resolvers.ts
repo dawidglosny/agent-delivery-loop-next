@@ -9,6 +9,7 @@ import { loadDecision, loadRuns } from '../run/service';
 import { validateReview } from './domain';
 import { loadReviews, saveReview } from './service';
 import { UNVERIFIED_TEXT } from '../ledger/domain';
+import { canEditIssue } from '../infra/permissions';
 
 type Ctx = { accountId?: string; extension?: { issue?: { id?: string | number } } };
 
@@ -23,13 +24,13 @@ export function registerReviewResolvers(resolver: Resolver) {
     const id = raw === undefined || raw === null ? null : String(raw);
     if (!id || !ctx.accountId) return fail('VALIDATION', 'Open the review from a work item.');
     try {
-      const [perms, decision, runs] = await Promise.all([jira.myPermissions(id, ['EDIT_ISSUES']), loadDecision(id), loadRuns(id)]);
+      const [edit, decision, runs] = await Promise.all([canEditIssue(id), loadDecision(id), loadRuns(id)]);
       if (!runs.ok) return fail('UNREADABLE', runs.unverified ? UNVERIFIED_TEXT : 'Run history unavailable. Reviewing is off.');
       const v = validateReview(payload, {
         decision,
         runs: runs.runs,
         accountId: ctx.accountId,
-        canEdit: !!perms.EDIT_ISSUES,
+        canEdit: edit,
         id: randomUUID(),
         now: new Date().toISOString(),
       });

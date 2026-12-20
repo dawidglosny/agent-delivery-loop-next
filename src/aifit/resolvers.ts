@@ -7,6 +7,7 @@ import { scoreForIssue } from './service';
 import { JiraError } from '../infra/jira';
 import { jira } from '../infra/jira';
 import { hashAccount, loadSettings, takeRateLimit } from '../infra/store';
+import { canEditIssue } from '../infra/permissions';
 
 export type AifitErrorCode =
   | 'FORBIDDEN'
@@ -69,8 +70,7 @@ async function canEdit(issueId: string, accountId: string | undefined, fresh = f
   const key = `${issueId}:${accountId ?? ''}`;
   const hit = fresh ? undefined : permCache.get(key);
   if (hit && Date.now() - hit.at < 60_000) return hit.canEdit;
-  const perms = await jira.myPermissions(issueId, ['EDIT_ISSUES']).catch(() => ({}) as Record<string, boolean>);
-  const value = perms.EDIT_ISSUES === true;
+  const value = await canEditIssue(issueId);
   permCache.set(key, { at: Date.now(), canEdit: value });
   return value;
 }
