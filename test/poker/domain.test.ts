@@ -14,7 +14,7 @@ import {
   restoreDecided,
   resolveRole,
   reveal,
-  setParticipants,
+  NO_EDITORS_MESSAGE,
   startTimer,
   withParticipant,
   type Action,
@@ -155,8 +155,6 @@ describe('roles and authorization (§3.1)', () => {
     ['cancel', 'facilitator', 'DECIDED', true],
     ['cancel', 'participant', 'VOTING', 'FORBIDDEN'],
     ['cancel', 'admin', null, 'NOT_FOUND'],
-    ['updateParticipants', 'facilitator', 'VOTING', true],
-    ['updateParticipants', 'facilitator', 'DECIDED', 'INVALID_STATE'],
   ];
   it.each(table)('%s by %s in %s → %s', (action, role, state, expected) => {
     const r = authorize(action, role, state);
@@ -308,10 +306,33 @@ describe('session lifecycle', () => {
     expect(restoreDecided({ ...reopened, history: [] }, later(150))).toBeNull();
   });
 
-  it('TP-FR-09: removing a participant reports who to drop; the facilitator stays', () => {
-    const { session, removed } = setParticipants(fresh(), ['b'], now);
-    expect(session.participantIds).toEqual(['a', 'b']);
-    expect(removed).toEqual(['c']);
+  it('TP-FR-62: a voter who lost Edit permission is left out of the result, and named', () => {
+    const votes = [{ ...human(), voterId: 'a' }, { ...agent('small', 50_000, 1), voterId: 'b' }, { ...agent('small', 50_000, 1), voterId: 'c' }];
+    const r = reveal(fresh(), votes, S, now, undefined, ['b', 'zz']);
+    if (!r.ok) throw new Error('expected ok');
+    expect(r.value.result).toMatchObject({ totalVotes: 2, notCounted: ['b'] });
+    expect(r.value.result?.distribution).toMatchObject({ human: 1, agent: 1 });
+    // The left-out vote is not current any more, so the revealed view does not list it.
+    const stored = votes.map((v) => ({ ...v, round: 1 }));
+    expect(currentVotes(r.value, stored).map((v) => v.voterId)).toEqual(['a', 'c']);
+  });
+
+  it('TP-FR-62: nobody left out gives the result without notCounted (old results read the same)', () => {
+    const r = reveal(fresh(), [{ ...human(), voterId: 'a' }], S, now, undefined, ['b']);
+    if (!r.ok) throw new Error('expected ok');
+    expect(r.value.result).not.toHaveProperty('notCounted');
+  });
+
+  it('TP-FR-62: when no vote counts, reveal says why and the timer only stops', () => {
+    expect(reveal(fresh(), [{ ...human(), voterId: 'b' }], S, now, undefined, ['b'])).toMatchObject({
+      ok: false,
+      error: { code: 'NO_VOTES', message: NO_EDITORS_MESSAGE },
+    });
+    const t = startTimer(fresh(), 10, now);
+    if (!t.ok) throw new Error();
+    expect(applyTimer(t.value, [{ ...human(), voterId: 'b' }], S, later(30), undefined, ['b'])).toMatchObject({ state: 'VOTING', timerEndsAt: null });
+    const revealed = applyTimer(t.value, [{ ...human(), voterId: 'b' }, { ...human(), voterId: 'c' }], S, later(30), undefined, ['b']);
+    expect(revealed.result).toMatchObject({ totalVotes: 1, notCounted: ['b'] });
   });
 });
 

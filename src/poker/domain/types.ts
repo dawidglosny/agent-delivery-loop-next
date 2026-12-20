@@ -47,6 +47,11 @@ export type Result = {
     /** Most voted lane that passes the risk guard; null when none (the facilitator picks). */
     lane?: string | null;
   };
+  /**
+   * Voters whose vote was left out at reveal because they no longer had Edit permission on the
+   * work item (TP-FR-62). Missing on results saved before the check, which read as none left out.
+   */
+  notCounted?: string[];
 };
 
 export type Decision = {

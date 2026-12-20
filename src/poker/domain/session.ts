@@ -26,8 +26,7 @@ export type Action =
   | 'startTimer'
   | 'finalize'
   | 'reopen'
-  | 'cancel'
-  | 'updateParticipants';
+  | 'cancel';
 
 /** Roles are evaluated per work item at request time (spec §3.1). */
 export function resolveRole(p: { accountId: string; facilitatorId: string | null; canEdit: boolean; canAdmin: boolean }): Role {
@@ -44,7 +43,6 @@ const FACILITATOR_ACTIONS: ReadonlySet<Action> = new Set([
   'finalize',
   'reopen',
   'cancel',
-  'updateParticipants',
 ]);
 
 const ALLOWED_STATES: Record<Exclude<Action, 'start' | 'cancel'>, SessionState[]> = {
@@ -55,7 +53,6 @@ const ALLOWED_STATES: Record<Exclude<Action, 'start' | 'cancel'>, SessionState[]
   startTimer: ['VOTING'],
   finalize: ['REVEALED'],
   reopen: ['DECIDED'],
-  updateParticipants: ['VOTING'],
 };
 
 /** Server-side guard for every mutating action (spec §9.2 rule 1). */
@@ -114,25 +111,42 @@ export function checkVote(s: Session, round: number, now: string): Outcome<true>
 export const withParticipant = (s: Session, accountId: string): Session =>
   s.participantIds.includes(accountId) ? s : { ...s, participantIds: [...s.participantIds, accountId] };
 
-/** Votes of the current round from people still in the session (TP-FR-62 is applied by the caller via `hasAccess`). */
 /**
  * Votes of the current round by participants, one per voter. A voter can have two stored votes
  * for one round while an old (unhashed) key and a new one both exist: the newest one counts.
+ * Votes the reveal left out (TP-FR-62) are not current either.
  */
 export function currentVotes<V extends Vote & { round: number; updatedAt?: string }>(s: Session, votes: V[]): V[] {
+  const left = new Set(s.result?.notCounted ?? []);
   const byVoter = new Map<string, V>();
   for (const v of votes) {
-    if (v.round !== s.round || !s.participantIds.includes(v.voterId)) continue;
+    if (v.round !== s.round || !s.participantIds.includes(v.voterId) || left.has(v.voterId)) continue;
     const seen = byVoter.get(v.voterId);
     if (!seen || (v.updatedAt ?? '') > (seen.updatedAt ?? '')) byVoter.set(v.voterId, v);
   }
   return [...byVoter.values()];
 }
 
-export function reveal(s: Session, votes: Vote[], settings: PokerSettings, now: string, ctx?: LaneContext): Outcome<Session> {
+export const NO_EDITORS_MESSAGE = 'No vote counts: the voters no longer have Edit permission on this work item.';
+
+/**
+ * Reveals the round. `notCounted` are voters who lost Edit permission since voting (TP-FR-62):
+ * their votes are left out of the result, and the result names them so the panel can say why.
+ */
+export function reveal(
+  s: Session,
+  votes: Vote[],
+  settings: PokerSettings,
+  now: string,
+  ctx?: LaneContext,
+  notCounted: readonly string[] = [],
+): Outcome<Session> {
   if (s.state === 'REVEALED') return ok(s);
-  if (votes.length === 0) return fail('NO_VOTES', 'Wait for at least one vote.');
-  const result = aggregate(votes, settings, ctx?.lanes ?? [], ctx?.readiness ?? null);
+  const left = votes.filter((v) => notCounted.includes(v.voterId)).map((v) => v.voterId);
+  const counted = votes.filter((v) => !notCounted.includes(v.voterId));
+  if (counted.length === 0) return fail('NO_VOTES', left.length ? NO_EDITORS_MESSAGE : 'Wait for at least one vote.');
+  const aggregated = aggregate(counted, settings, ctx?.lanes ?? [], ctx?.readiness ?? null);
+  const result = left.length ? { ...aggregated, notCounted: [...new Set(left)] } : aggregated;
   return ok({ ...s, state: 'REVEALED', result, revealedAt: now, timerEndsAt: null, updatedAt: now });
 }
 
@@ -140,10 +154,17 @@ export function reveal(s: Session, votes: Vote[], settings: PokerSettings, now: 
  * Lazy auto-reveal (TP-FR-32/33), run on getSession and castVote.
  * Returns the session unchanged when nothing is due.
  */
-export function applyTimer(s: Session, votes: Vote[], settings: PokerSettings, now: string, ctx?: LaneContext): Session {
+export function applyTimer(
+  s: Session,
+  votes: Vote[],
+  settings: PokerSettings,
+  now: string,
+  ctx?: LaneContext,
+  notCounted: readonly string[] = [],
+): Session {
   if (!timerExpired(s, now)) return s;
-  if (votes.length === 0) return { ...s, timerEndsAt: null, updatedAt: now };
-  const r = reveal(s, votes, settings, now, ctx);
+  if (votes.every((v) => notCounted.includes(v.voterId))) return { ...s, timerEndsAt: null, updatedAt: now };
+  const r = reveal(s, votes, settings, now, ctx, notCounted);
   return r.ok ? r.value : s;
 }
 
@@ -209,11 +230,4 @@ export function restoreDecided(s: Session, now: string): Session | null {
   if (i < 0) return null;
   const h = s.history[i]!;
   return { ...s, state: 'DECIDED', round: h.round, result: h.result, revealedAt: null, timerEndsAt: null, history: s.history.slice(0, i), updatedAt: now };
-}
-
-/** TP-FR-09: removing a participant drops their current-round vote (the caller deletes it). */
-export function setParticipants(s: Session, ids: string[], now: string): { session: Session; removed: string[] } {
-  const next = [...new Set([s.facilitatorId, ...ids])];
-  const removed = s.participantIds.filter((id) => !next.includes(id));
-  return { session: { ...s, participantIds: next, updatedAt: now }, removed };
 }

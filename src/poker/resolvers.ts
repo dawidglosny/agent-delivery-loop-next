@@ -3,6 +3,7 @@ import type Resolver from '@forge/resolver';
 import { randomUUID } from 'node:crypto';
 import {
   applyTimer,
+  timerExpired,
   authorize,
   buildDecision,
   checkVote,
@@ -66,6 +67,24 @@ async function permissions(issueId: string, accountId: string, fresh: boolean) {
   return value;
 }
 
+/**
+ * Voters who can no longer edit the work item (TP-FR-62): their votes are left out at reveal.
+ * Null when Jira cannot answer: the caller then does not reveal (fail closed).
+ */
+async function votersWithoutEdit(issueKey: string, votes: Vote[]): Promise<string[] | null> {
+  const ids = [...new Set(votes.map((v) => v.voterId))];
+  if (!issueKey) return null; // Jira finds the work item only by its key here
+  try {
+    const can = await Promise.all(ids.map((id) => jira.userCanEdit(issueKey, id)));
+    return ids.filter((_, i) => !can[i]);
+  } catch (e) {
+    log({ fn: 'votersWithoutEdit', code: 'CHECK_FAILED', status: (e as { status?: number }).status });
+    return null;
+  }
+}
+
+const CHECK_FAILED = () => fail('INTERNAL', "Couldn't check who can still edit this work item. Nothing was revealed: try again.");
+
 type Loaded = {
   issueId: string;
   issueKey: string;
@@ -102,13 +121,16 @@ async function load(ctx: Ctx, fresh: boolean): Promise<Loaded | PokerEnvelope<ne
   let session = found ?? null;
   const lanes = settings.lanes.map(toLaneRef);
   let votes: Vote[] = session ? currentVotes(session, await store.listVotes(session.id, session.round)) : [];
-  if (session) {
-    const timed = applyTimer(session, votes, SETTINGS, now, laneCtx({ lanes, stored }));
+  if (session && timerExpired(session, now)) {
+    // The timer reveals only once the voters' permissions are known; until then it waits.
+    const left = votes.length ? await votersWithoutEdit(ctx.extension?.issue?.key ?? '', votes) : [];
+    const timed = left ? applyTimer(session, votes, SETTINGS, now, laneCtx({ lanes, stored }), left) : session;
     if (timed !== session) {
       // Only when nobody changed the session since this read; otherwise show what is stored now.
       const saved = await store.replaceSession(timed, store.revOf(session));
       session = saved ?? (await store.getSession(id)) ?? null;
-      if (!saved) votes = session ? currentVotes(session, await store.listVotes(session.id, session.round)) : [];
+      // Re-read the votes either way: a reveal can leave some out (TP-FR-62).
+      votes = session ? currentVotes(session, await store.listVotes(session.id, session.round)) : [];
     }
   }
   const role = resolveRole({ accountId, facilitatorId: session?.facilitatorId ?? null, canEdit: perms.canEdit, canAdmin: perms.canAdmin });
@@ -302,10 +324,13 @@ export function registerPokerResolvers(resolver: Resolver) {
   define(resolver, 'reveal', async (l, p) => {
     const denied = guard(l, 'reveal') ?? roundGuard(l, p.round);
     if (denied) return denied;
-    const r = reveal(l.session!, l.votes, SETTINGS, l.now, laneCtx(l));
+    if (l.session!.state === 'REVEALED') return view(l, l.session, l.votes); // idempotent (TP-FR-20)
+    const left = l.votes.length ? await votersWithoutEdit(l.issueKey, l.votes) : [];
+    if (!left) return CHECK_FAILED();
+    const r = reveal(l.session!, l.votes, SETTINGS, l.now, laneCtx(l), left);
     if (!r.ok) return fail(r.error.code, r.error.message);
-    if (r.value !== l.session && !(await save(l, r.value))) return CHANGED();
-    return view(l, r.value, l.votes);
+    if (!(await save(l, r.value))) return CHANGED();
+    return view(l, r.value, currentVotes(r.value, l.votes.map((v) => ({ ...v, round: r.value.round }))));
   });
 
   const newRound = (action: 'resetRound' | 'revote'): Handler => async (l) => {

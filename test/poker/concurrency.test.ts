@@ -33,6 +33,8 @@ vi.mock('../../src/infra/jira', () => ({
     getIssue: async () => ({ fields: {} }),
     getProperty: async () => null,
     setProperty: vi.fn(async () => undefined),
+    // TP-FR-62: 'gone' lost Edit permission since voting.
+    userCanEdit: vi.fn(async (_issue: string, accountId: string) => accountId !== 'gone'),
   },
   JiraError: class extends Error {},
 }));
@@ -41,6 +43,7 @@ vi.mock('../../src/shared/readiness', () => ({ getReadiness: async () => null, g
 
 import { registerPokerResolvers } from '../../src/poker/resolvers';
 import { getSession, replaceSession } from '../../src/poker/store';
+import { jira } from '../../src/infra/jira';
 
 const handlers = new Map<string, (r: { payload?: unknown; context: unknown }) => Promise<any>>();
 registerPokerResolvers({ define: (n: string, f: any) => handlers.set(n, f) } as never);
@@ -120,5 +123,48 @@ describe('revision-checked session writes', () => {
     const r = await call('startSession', 'fac', { participantIds: [] });
     expect(r).toMatchObject({ ok: false, error: { code: 'INVALID_STATE' } });
     expect(stored().id).toBe('other');
+  });
+});
+
+describe('TP-FR-62: a vote counts only while its voter can edit the work item', () => {
+  beforeEach(() => {
+    kv.map.clear();
+    kv.reads = 0;
+    kv.onSessionRead = {};
+  });
+  const stored = () => kv.map.get('tp:session:1') as Session;
+  const twoVotes = () => {
+    kv.map.set('tp:vote:s1:1:h-fac', { voterId: 'fac', option: 'human', round: 1, updatedAt: at });
+    kv.map.set('tp:vote:s1:1:h-gone', { voterId: 'gone', option: 'agent', modelTier: 'small', tokenBudget: 50_000, iterationLimit: 1, reviewer: 'human', round: 1, updatedAt: at });
+  };
+
+  it('reveal leaves out the vote of someone who lost Edit, and says whose', async () => {
+    kv.map.set('tp:session:1', voting({ participantIds: ['fac', 'gone'], rev: 1 }));
+    twoVotes();
+    const r = await call('reveal', 'fac', { round: 1 });
+    expect(r.ok).toBe(true);
+    expect(r.data.session.result).toMatchObject({ totalVotes: 1, winner: 'human', notCounted: ['gone'] });
+    expect(r.data.session.votes.map((v: { voterId: string }) => v.voterId)).toEqual(['fac']);
+    expect(jira.userCanEdit).toHaveBeenCalledWith('KAN-1', 'gone'); // by key: Jira answers 404 for an id
+    // A later read shows the same votes as the reveal did.
+    const again = await call('getSession', 'fac');
+    expect(again.data.session.votes.map((v: { voterId: string }) => v.voterId)).toEqual(['fac']);
+  });
+
+  it('when Jira cannot say who can edit, nothing is revealed', async () => {
+    kv.map.set('tp:session:1', voting({ participantIds: ['fac', 'gone'], rev: 1 }));
+    twoVotes();
+    vi.mocked(jira.userCanEdit).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 403 }));
+    const r = await call('reveal', 'fac', { round: 1 });
+    expect(r).toMatchObject({ ok: false, error: { code: 'INTERNAL' } });
+    expect(stored()).toMatchObject({ state: 'VOTING', rev: 1 });
+  });
+
+  it('the timer reveal leaves the vote out too', async () => {
+    kv.map.set('tp:session:1', voting({ participantIds: ['fac', 'gone'], timerEndsAt: '2026-01-01T00:00:00.000Z', rev: 1 }));
+    twoVotes();
+    const r = await call('getSession', 'fac');
+    expect(r.data.session).toMatchObject({ state: 'REVEALED', result: { totalVotes: 1, notCounted: ['gone'] } });
+    expect(r.data.session.votes).toHaveLength(1);
   });
 });
