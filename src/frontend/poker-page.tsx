@@ -5,7 +5,8 @@ import type { ProjectView } from '../project/resolvers';
 import { AgentBoard } from './components/AgentBoard';
 import { WorkItems } from './components/WorkItems';
 
-const panel = xcss({ paddingBlockStart: 'space.200' });
+// minWidth 0: a flex child would otherwise grow to its widest table and push the page past a narrow screen.
+const panel = xcss({ paddingBlockStart: 'space.200', width: '100%', minWidth: '0' });
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 

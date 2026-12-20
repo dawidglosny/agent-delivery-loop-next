@@ -6,6 +6,7 @@ import type { ProjectRow, ProjectView } from '../../project/resolvers';
 import { QUICK_WIN_MAX_GAPS, type Group } from '../../rovo/format';
 import { BAND_APPEARANCE, BAND_LABEL, domainList } from '../../aifit/copy';
 import { outcomeLine, reworkSourceText } from '../../outcome/domain';
+import { TableScroll, tileBase } from './layout';
 
 type Filter = Exclude<Group, 'inDelivery'> | 'all';
 
@@ -28,23 +29,19 @@ const EMPTY: Record<Filter, string> = {
 };
 
 const tile = xcss({
+  ...tileBase,
   backgroundColor: 'color.background.neutral',
-  borderRadius: 'border.radius',
   borderStyle: 'solid',
   borderWidth: 'border.width.selected',
   borderColor: 'color.border.disabled',
-  padding: 'space.150',
-  width: '164px',
   ':hover': { backgroundColor: 'color.background.neutral.hovered' },
 });
 const tileSelected = xcss({
+  ...tileBase,
   backgroundColor: 'color.background.selected',
-  borderRadius: 'border.radius',
   borderStyle: 'solid',
   borderWidth: 'border.width.selected',
   borderColor: 'color.border.selected',
-  padding: 'space.150',
-  width: '164px',
   ':hover': { backgroundColor: 'color.background.selected.hovered' },
 });
 
@@ -88,11 +85,12 @@ const FixCell = ({ r }: { r: ProjectRow }) => {
   // Gaps only matter for delegation: work kept for a person has nothing to fix here.
   if (r.score === null || r.group === 'keepHuman') return <Text color="color.text.subtle">—</Text>;
   if (!r.topGap) return <Text color="color.text.subtle">Nothing</Text>;
-  const rest = r.topGap.more ? `+${plural(r.topGap.more, 'more gap', 'more gaps')} · ` : '';
+  // Non-breaking spaces keep "+3 more gaps" and "→ 100" whole when the column wraps.
+  const rest = r.topGap.more ? `+${plural(r.topGap.more, 'more\u00a0gap', 'more\u00a0gaps').replace(' ', '\u00a0')} · ` : '';
   return (
     <Stack space="space.0">
       <Text size="small">{r.topGap.title}</Text>
-      <Text size="small" color="color.text.subtle">{`${rest}→ ${r.projectedScore}`}</Text>
+      <Text size="small" color="color.text.subtle">{`${rest}→\u00a0${r.projectedScore}`}</Text>
     </Stack>
   );
 };
@@ -141,11 +139,12 @@ const NextCell = ({ r }: { r: ProjectRow }) => {
 
 const HEAD = {
   cells: [
-    { key: 'item', content: 'Work item', isSortable: true, width: 30 },
-    { key: 'score', content: 'AI-Fit', isSortable: true, width: 11 },
-    { key: 'fix', content: 'What to fix', isSortable: true, width: 22 },
-    { key: 'decision', content: 'Decision', width: 15 },
+    // Next step right after the work item: on a narrow screen it stays in view without scrolling.
+    { key: 'item', content: 'Work item', isSortable: true, width: 28 },
     { key: 'next', content: 'Next step', width: 22 },
+    { key: 'score', content: 'AI-Fit', isSortable: true, width: 10 },
+    { key: 'fix', content: 'What to fix', isSortable: true, width: 24 },
+    { key: 'decision', content: 'Decision', width: 16 },
   ],
 };
 
@@ -162,10 +161,10 @@ const toTableRow = (r: ProjectRow) => ({
         </Stack>
       ),
     },
+    { key: r.next, content: <NextCell r={r} /> },
     { key: r.score ?? -1, content: <ScoreCell r={r} /> },
     { key: r.projectedScore ?? -1, content: <FixCell r={r} /> },
     { key: r.decision?.option ?? '', content: <DecisionCell r={r} /> },
-    { key: r.next, content: <NextCell r={r} /> },
   ],
 });
 
@@ -248,7 +247,7 @@ export const WorkItems = ({ view, busy, onOpenAgentWork }: { view: ProjectView; 
 
   return (
     <Stack space="space.200">
-      <Inline space="space.100" shouldWrap>
+      <Inline space="space.100" alignBlock="stretch" shouldWrap>
         {FUNNEL.map((g) => (
           <Pressable key={g.key} xcss={filter === g.key ? tileSelected : tile} onClick={() => setFilter(filter === g.key ? 'all' : g.key)}>
             <Stack space="space.050" alignInline="start">
@@ -282,9 +281,9 @@ export const WorkItems = ({ view, busy, onOpenAgentWork }: { view: ProjectView; 
         )}
       </Inline>
 
-      <Box xcss={xcss({ width: '100%', maxWidth: '100%', minWidth: '0' })}>
+      <TableScroll>
         <DynamicTable head={HEAD} rows={shown.map(toTableRow)} rowsPerPage={25} isLoading={busy} emptyView={<Text>{EMPTY[filter]}</Text>} />
-      </Box>
+      </TableScroll>
 
       {(view.truncated || view.skippedTypes.length > 0) && (
         <Stack space="space.050">

@@ -1,9 +1,10 @@
 // The Agent work tab: who acts next on agent and hybrid work. Read-only: nothing here changes Jira.
 import React, { useState } from 'react';
-import { Box, Button, ButtonGroup, DynamicTable, Heading, Inline, Link, Lozenge, SectionMessage, Stack, Text, xcss } from '@forge/react';
+import { Box, Button, DynamicTable, Heading, Inline, Link, Lozenge, SectionMessage, Stack, Text, xcss } from '@forge/react';
 import { COLUMN_LABEL, UNVERIFIED_TAG, waitingDays, waitingText, type Card, type Column } from '../../board/domain';
 import { trackRecordText, type LaneRecord } from '../../outcome/lanes';
 import type { ProjectView } from '../../project/resolvers';
+import { TableScroll, tileBase } from './layout';
 
 type Board = ProjectView['board'];
 type LozengeAppearance = 'default' | 'inprogress' | 'moved' | 'new' | 'removed' | 'success';
@@ -17,7 +18,7 @@ const STATE_APPEARANCE: Record<Column, LozengeAppearance> = {
   landed: 'success',
 };
 
-const tile = xcss({ backgroundColor: 'color.background.neutral', borderRadius: 'border.radius', padding: 'space.150', minWidth: '200px' });
+const tile = xcss({ ...tileBase, backgroundColor: 'color.background.neutral', width: '160px' });
 const frame = xcss({ width: '100%', maxWidth: '100%', minWidth: '0' });
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -92,10 +93,11 @@ const laneName = (b: Board, key: string) => b.lanes.find((l) => l.key === key)?.
 // Widths in percent, so the date column does not wrap.
 const HEAD = (step: string, last: string) => ({
   cells: [
-    { key: 'item', content: 'Work item', width: 42 },
-    { key: 'lane', content: 'Lane', width: 10 },
-    { key: 'next', content: step, width: 36 },
-    { key: 'wait', content: last, width: 12 },
+    // Next step right after the work item: on a narrow screen it stays in view without scrolling.
+    { key: 'item', content: 'Work item', width: 34 },
+    { key: 'next', content: step, width: 40 },
+    { key: 'lane', content: 'Lane', width: 12 },
+    { key: 'wait', content: last, width: 14 },
   ],
 });
 
@@ -104,8 +106,8 @@ const rows = (cards: Card[], b: Board, now: number) =>
     key: c.id,
     cells: [
       { key: 'item', content: <ItemCell c={c} /> },
-      { key: 'lane', content: <Text size="small">{laneName(b, c.lane)}</Text> },
       { key: 'next', content: <NextCell c={c} /> },
+      { key: 'lane', content: <Text size="small">{laneName(b, c.lane)}</Text> },
       {
         key: 'wait',
         content: (
@@ -176,7 +178,8 @@ export const AgentBoard = ({ board, byLane }: { board: Board; byLane: LaneRecord
         ) : (
           <>
             {board.lanes.length > 1 && (
-              <ButtonGroup label="Filter by lane">
+              // Wraps instead of running off a narrow screen (a ButtonGroup does not wrap).
+              <Inline space="space.050" shouldWrap>
                 <Button isSelected={lane === null} onClick={() => setLane(null)}>
                   All lanes
                 </Button>
@@ -185,10 +188,10 @@ export const AgentBoard = ({ board, byLane }: { board: Board; byLane: LaneRecord
                     {`${l.name} (${l.total})`}
                   </Button>
                 ))}
-              </ButtonGroup>
+              </Inline>
             )}
 
-            <Inline space="space.150" shouldWrap>
+            <Inline space="space.150" alignBlock="stretch" shouldWrap>
               <Tile label="Waiting on you" value={person.length} detail={breakdown || 'Nothing to do'} />
               <Tile
                 label="With the agent"
@@ -204,27 +207,32 @@ export const AgentBoard = ({ board, byLane }: { board: Board; byLane: LaneRecord
 
             <Stack space="space.100">
               <Heading size="small">Waiting on you</Heading>
-              <DynamicTable
-                head={HEAD('Next step', 'Waiting')}
-                rows={rows(person, board, now)}
-                rowsPerPage={10}
-                emptyView={<Text>Nothing is waiting on a person.</Text>}
-              />
+              <TableScroll compact>
+                <DynamicTable
+                  head={HEAD('Next step', 'Waiting')}
+                  rows={rows(person, board, now)}
+                  rowsPerPage={10}
+                  emptyView={<Text>Nothing is waiting on a person.</Text>}
+                />
+              </TableScroll>
             </Stack>
 
             <Stack space="space.100">
               <Heading size="small">With the agent</Heading>
-              <DynamicTable
-                head={HEAD('Next step', 'Handed off')}
-                rows={rows(agent, board, now)}
-                rowsPerPage={10}
-                emptyView={<Text>No work is with an agent. Hand off a work item from Waiting on you.</Text>}
-              />
+              <TableScroll compact>
+                <DynamicTable
+                  head={HEAD('Next step', 'Handed off')}
+                  rows={rows(agent, board, now)}
+                  rowsPerPage={10}
+                  emptyView={<Text>No work is with an agent. Hand off a work item from Waiting on you.</Text>}
+                />
+              </TableScroll>
             </Stack>
 
             {!lane && (
               <Stack space="space.100">
                 <Heading size="small">Lanes</Heading>
+                <TableScroll compact>
                 <DynamicTable
                   head={LANE_HEAD}
                   rows={board.lanes.map((l) => {
@@ -255,6 +263,7 @@ export const AgentBoard = ({ board, byLane }: { board: Board; byLane: LaneRecord
                     };
                   })}
                 />
+                </TableScroll>
                 {board.emptyLanes.length > 0 && (
                   <Text size="small" color="color.text.subtle">{`No work in: ${board.emptyLanes.join(', ')}.`}</Text>
                 )}
@@ -270,7 +279,11 @@ export const AgentBoard = ({ board, byLane }: { board: Board; byLane: LaneRecord
                   </Button>
                 )}
               </Inline>
-              {showLanded && <DynamicTable head={HEAD('How it landed', 'Done on')} rows={rows(done, board, now)} rowsPerPage={10} />}
+              {showLanded && (
+                <TableScroll compact>
+                  <DynamicTable head={HEAD('How it landed', 'Done on')} rows={rows(done, board, now)} rowsPerPage={10} />
+                </TableScroll>
+              )}
             </Stack>
           </>
         )}
