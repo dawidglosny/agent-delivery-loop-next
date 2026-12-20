@@ -87,6 +87,14 @@ describe('Jira payload mapping', () => {
   });
 });
 
+describe('rubric label', () => {
+  it('reads the settings and engine versions from the effective one', async () => {
+    const { rubricLabel } = await import('../../src/aifit/copy');
+    expect(rubricLabel(1007)).toBe('v1.7');
+    expect(rubricLabel(12_013)).toBe('v12.13');
+  });
+});
+
 describe('panel copy', () => {
   const r: StoredResult = { ...scoreIssue(F.F01, DEFAULT_SETTINGS), scoredAt: '2026-12-17T10:00:00Z' };
 
@@ -107,6 +115,13 @@ describe('panel copy', () => {
     expect(r.criteria.map(criterionStatus)).toEqual(['fail', 'pass', 'partial', 'pass', 'partial']);
     expect(criterionReason({ id: 'C5', points: 20, max: 20, failed: [], domains: [] })).toBe('No sensitive areas detected');
     expect(criterionStatus({ id: 'C5', points: 0, max: 0, failed: [] })).toBe('pass');
+    expect(criterionReason({ id: 'C3', points: 0, max: 20, failed: ['C3.1', 'C3.2', 'C3.3'] })).toBe(
+      'Description too short, No technical anchor, No reference links',
+    );
+    expect(gapCopy({ id: 'C3.1', missing: 5, action: null, params: { n: 0 } }).title).toBe(
+      'Description too short (0 words outside the acceptance criteria)',
+    );
+    expect(gapCopy({ id: 'C3.3', missing: 5, action: null }).description).toMatch(/"relates to"/);
   });
 
   it('gap copy and projection', () => {

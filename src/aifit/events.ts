@@ -12,6 +12,10 @@ export type JiraEvent = {
   eventType?: string;
   issue?: { id?: string | number; key?: string; fields?: { issuetype?: { name?: string } } };
   changelog?: { items?: ChangelogItem[] };
+  /** Issue link events carry the two ids at the top level (Forge events reference). */
+  sourceIssueId?: string | number;
+  destinationIssueId?: string | number;
+  /** Older shape, kept so a wrapped payload still plans the re-score. */
   issueLink?: { sourceIssueId?: string | number; destinationIssueId?: string | number };
 };
 
@@ -32,9 +36,13 @@ export function planJobs(event: JiraEvent, settings: Settings): Plan {
   const type = event.eventType ?? '';
 
   if (type === 'avi:jira:created:issuelink' || type === 'avi:jira:deleted:issuelink') {
-    const ids = [event.issueLink?.sourceIssueId, event.issueLink?.destinationIssueId]
-      .filter((id) => id !== undefined && id !== null)
+    const ids = [
+      event.sourceIssueId ?? event.issueLink?.sourceIssueId,
+      event.destinationIssueId ?? event.issueLink?.destinationIssueId,
+    ]
+      .filter((id) => id !== undefined && id !== null && id !== '')
       .map(String);
+    if (ids.length === 0) return { jobs: [], skipped: 'no issue' };
     return { jobs: [...new Set(ids)].map((issueId) => ({ kind: 'rescore', issueId })) };
   }
 
@@ -72,9 +80,12 @@ export function planJobs(event: JiraEvent, settings: Settings): Plan {
 
 export const MAX_ATTEMPTS = 5;
 
-/** Retry policy for queue jobs: 429 and 5xx are retried with backoff, up to 5 attempts. */
+/**
+ * Retry policy for queue jobs: 429, 5xx and errors without an HTTP status (storage, network,
+ * queue) are retried with backoff, up to 5 attempts. Other Jira statuses (4xx) are final.
+ */
 export function retryDecision(status: number | undefined, attempt: number): { retry: boolean; afterSeconds: number } {
-  const transient = status === 429 || (status !== undefined && status >= 500);
+  const transient = status === undefined || status === 429 || status >= 500;
   if (!transient || attempt >= MAX_ATTEMPTS) return { retry: false, afterSeconds: 0 };
   return { retry: true, afterSeconds: Math.min(900, 5 * 2 ** (attempt - 1)) };
 }

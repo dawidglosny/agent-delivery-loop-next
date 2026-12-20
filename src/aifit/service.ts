@@ -1,10 +1,12 @@
 // Scoring service: fetch inputs, recompute when stale, write the property (AF-FR-02).
+import { indexDate, isIndexDate } from '../shared/index-date';
 import { inputHash, isApplicable, needsRescore, scoreIssue } from './engine';
 import { effectiveRubricVersion } from './engine/settings';
 import type { Settings, StoredResult } from './engine/types';
 import { RESULT_PROPERTY_KEY, scoringFields, storedResult, toIssueInputs, type JiraIssue, type JiraRemoteLink } from './inputs';
 import { jira, type As } from '../infra/jira';
 import { isEmptyWorkItem } from './engine/empty';
+import { indexCurrent, withIndex } from './score-index';
 
 export type ScoreOutcome =
   | { status: 'notApplicable'; issueKey: string; issueTypeName: string }
@@ -26,7 +28,12 @@ const log = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry
 export async function scoreForIssue(
   issueId: string,
   settings: Settings,
-  opts: { as: As; force?: boolean; now?: () => Date },
+  /**
+   * `verify`: never trust the stored result, always recompute (hand-off gates). The stored
+   * property can be written by anyone with Edit permission, so a gate must not route on it.
+   * A recomputed result that differs from the stored one is written back.
+   */
+  opts: { as: As; force?: boolean; verify?: boolean; now?: () => Date },
 ): Promise<ScoreOutcome> {
   const started = Date.now();
   const issue = await jira.getIssue<JiraIssue>(opts.as, issueId, scoringFields(settings), [RESULT_PROPERTY_KEY]);
@@ -46,15 +53,25 @@ export async function scoreForIssue(
   const rubricVersion = effectiveRubricVersion(settings);
 
   // Results saved before `isEmpty` or `paths` existed are recomputed once (same score, one write).
-  if (stored && !needsRescore(stored, hash, rubricVersion, opts.force)) {
+  // A score stored with a millisecond scoredAt is rewritten once, so nextAiFitScoredAt can find it.
+  // So is one without its JQL copy (`index`), or an empty one that still has it (QA M3).
+  if (
+    stored &&
+    !opts.verify &&
+    isIndexDate(stored.scoredAt) &&
+    indexCurrent(stored) &&
+    !needsRescore(stored, hash, rubricVersion, opts.force)
+  ) {
     log({ fn: 'scoreForIssue', issueId, rubricVersion, score: stored.score, ms: Date.now() - started, code: 'FRESH' });
     return { status: 'scored', issueKey: issue.key, result: stored, propertyWriteFailed: false, changed: false, isEmpty: isEmptyWorkItem(inputs) };
   }
 
   const computed = scoreIssue(inputs, settings);
+  const result: StoredResult = withIndex({ ...computed, scoredAt: indexDate(opts.now?.() ?? new Date()), isEmpty: isEmptyWorkItem(inputs) });
   const sameAsStored =
-    stored !== null && JSON.stringify({ ...stored, scoredAt: undefined }) === JSON.stringify({ ...computed, scoredAt: undefined, isEmpty: isEmptyWorkItem(inputs) });
-  const result: StoredResult = { ...computed, scoredAt: (opts.now?.() ?? new Date()).toISOString(), isEmpty: isEmptyWorkItem(inputs) };
+    stored !== null &&
+    isIndexDate(stored.scoredAt) &&
+    JSON.stringify({ ...stored, scoredAt: undefined }) === JSON.stringify({ ...result, scoredAt: undefined });
 
   let propertyWriteFailed = false;
   if (!sameAsStored || opts.force) {

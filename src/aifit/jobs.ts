@@ -40,6 +40,10 @@ async function run(job: Job) {
     log({ fn: 'jobsConsumer', kind: job.kind, issueId: job.issueId, code });
     return;
   }
+  if (job.kind !== 'dependents') {
+    log({ fn: 'jobsConsumer', code: 'UNKNOWN_KIND' }); // a job from a newer version: never guess what it means
+    return;
+  }
   // Issues this one blocks, i.e. dependents whose C4.1 may have changed.
   const ids = await jira.searchIds('app', `issue in linkedIssues("${job.issueKey}", "blocks")`, 100);
   await enqueue(ids.map((issueId) => ({ kind: 'rescore', issueId })));
@@ -53,6 +57,7 @@ export async function jobsConsumer(event: { body?: Job; retryContext?: { retryCo
   try {
     await run(job);
   } catch (e) {
+    // No HTTP status: storage, network or queue error, retried as transient.
     const status = e instanceof JiraError ? e.status : undefined;
     if (status === 404) {
       log({ fn: 'jobsConsumer', kind: job.kind, code: 'NOT_FOUND' }); // deleted issue (AF-FR-08)
