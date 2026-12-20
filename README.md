@@ -23,10 +23,10 @@ A Forge app for Jira Cloud that helps a software team decide **which work items 
    - The brief can be copied, or added to the work item as a comment.
 4. **Dispatch.** Adding the brief as a comment, or clicking *Mark as dispatched*, records the hand-off for the current decision.
 5. **Run result.** When the agent reports back, *Record run result* stores its status (`completed`, `failed`, `timeout`, `stalled` or `needs-input`), summary, gate results, files and pull request in an *Agent run* section under the decision.
-   - Paste the agent's *Report back* text, or a [delegate-skills](https://github.com/amElnagdy/delegate-skills) `result.json`, to fill the form. A person still checks every field and saves.
+   - Paste the agent's *Report back* text, or a delegate-relay `result.json` (the result file of [delegate-skills](https://github.com/amElnagdy/delegate-skills)), to fill the form. A person still checks every field and saves.
    - A run is the agent's own report, never a sign-off.
    - Files outside the lane's kind are flagged.
-6. **Review sign-off.** Another person with edit permission (never the one who recorded the run) can *Approve* or *Request changes* on the latest completed run. A newer run or a re-decide makes the verdict out of date. A verdict never changes the work item's status.
+6. **Review sign-off.** Another person with edit permission (never the one who recorded the run) can *Approve* or *Request changes* on the latest completed run. A newer run or a re-decide makes the verdict out of date. A reviewed run is never rewritten: saving it again records a new run, so the verdict goes out of date. A verdict never changes the work item's status. Runs and verdicts are kept in the app's own storage; the work item properties are only their search index (see Security).
 7. **The board** (project → *Delegation board (Next)*).
    - *Work items* groups open items into *Ready for an agent*, *Quick wins*, *Needs refinement*, *Keep human*, *In delivery* and *Not scored yet*, with score, gaps, the decision, the last run and its review. A quick win is *Ready with gaps* with at most 2 gaps. *In delivery* is decided agent or hybrid work already handed off; the *Agent work* tab follows it from there.
    - *Agent work* shows decided agent and hybrid work as a read-only state machine by lane: *To hand off → Dispatched → In review → Landed / Rework*, plus *Needs attention*. Each card says why it is there, and columns that are empty everywhere are hidden. A Landed card that was done without a review sign-off is tagged *Not reviewed*.
@@ -49,23 +49,29 @@ Everything lives in Jira work item properties and Forge storage (see [PRIVACY.md
 | `next.aifit.result` | AI-Fit score, criteria, gaps, rubric version, named file paths | `nextAiFitScore`, `nextAiFitBand`, `nextAiFitGaps`, `nextAiFitProjected`, `nextAiFitRubric`, `nextAiFitScoredAt` |
 | `next.taskpoker.decision` | The team's decision and its parameters | `nextTpStatus`, `nextTpDecision`, `nextTpModelTier`, `nextTpTokenBudget`, `nextTpIterationLimit`, `nextTpReviewer`, `nextTpStoryPoints`, `nextTpLane`, `nextTpConsensus`, `nextTpDecidedAt` |
 | `next.adl.outcome` | Delivery outcome of the current decision | `nextAdlOption`, `nextAdlState`, `nextAdlDelivered`, `nextAdlRework`, `nextAdlAiFitAtStart`, `nextAdlFirstDoneAt` |
-| `next.adl.runs` | Recorded agent runs (up to 10) | `nextAdlRunStatus` (latest run) |
-| `next.adl.reviews` | Review verdicts (up to 20) | none |
-| `next.adl.dispatch` | The hand-off marker of the current decision | none |
+| `next.adl.runs` | Recorded agent runs (up to 10), an index of the app's stored copy | `nextAdlRunStatus` (latest run) |
+| `next.adl.reviews` | Review verdicts (up to 20), an index of the app's stored copy | none |
+| `next.adl.dispatch` | The hand-off marker of the current decision, an index of the app's stored copy | none |
 
 Examples:
 ```
 labels = demo-adl AND nextAiFitScore >= 80
-nextTpDecision = "agent" AND nextTpLane = "tests" AND nextTpReviewer = "human"
+nextTpStatus = "decided" AND nextTpDecision = "agent" AND nextTpLane = "tests" AND nextTpReviewer = "human"
 nextAdlRunStatus = "needs-input"
 nextAdlDelivered > 0 AND nextAdlRework = 0
+nextTpDecidedAt >= -7d
 ```
+
+- While a decision is reopened for a new vote, `nextTpStatus` is `"voting"` and the other decision fields keep the earlier decision, so cancelling the vote can restore it. Add `nextTpStatus = "decided"` to search current decisions only.
+- `nextAiFitScore`, `nextAiFitBand`, `nextAiFitGaps` and `nextAiFitProjected` read a copy of the score kept for JQL. A work item with no description and no acceptance criteria has no copy, so these aliases do not find it and board averages leave it out; `nextAiFitScoredAt` and `nextAiFitRubric` still do. Scores saved before 2026-12-20 have no copy yet: the board marks them Outdated, and opening the work item or **Re-score outdated** adds it.
+- Date aliases (`nextAiFitScoredAt`, `nextTpDecidedAt`, `nextAdlFirstDoneAt`) hold UTC times to the second. Values written before 2026-12-20 carried milliseconds, which Jira does not index: a score is rewritten the next time it is read, a decision or outcome the next time it changes.
 
 ## Install
 
-1. Open the installation link: **`<INSTALL_LINK>`**
-2. Pick your Jira Cloud site and approve the permissions.
-3. As a Jira admin, open **Settings (gear) → Apps → AI-Fit settings (Next)**, choose a project in *Demo data* and click **Create demo work items**. This creates six work items labelled `demo-adl`, scores them in the background (a few seconds) and links one as blocked by another.
+This line is not distributed yet: there is no public installation link. Install it from the development environment (see [Develop](#develop)):
+
+1. `forge deploy -e development`, then `forge install -e development --site <your-site>.atlassian.net --product jira`, and approve the permissions.
+2. As a Jira admin, open **Settings (gear) → Apps → AI-Fit settings (Next)**, choose a project in *Demo data* and click **Create demo work items**. This creates six work items labelled `demo-adl`, scores them in the background (a few seconds) and links one as blocked by another.
 
 The app needs a Jira Software project (company-managed or team-managed). It works without changing any settings.
 
@@ -115,8 +121,10 @@ Expected bands for the demo items (default settings: Agent-ready ≥ 80, Ready w
 - **Pure domains, thin services.** Each feature keeps its rules in pure, unit-tested domain modules (`src/<feature>/domain*.ts`). Services read and write Jira and Forge storage; resolvers check permissions.
 - **Event-driven background work.** A trigger on work item and issue link events plans jobs (`rescore`, `dependents`, `outcome`) and pushes them to a Forge async queue. The consumer retries 429/5xx with exponential backoff.
 - **Blind voting.** Votes are stored per round in Forge storage. Until reveal, the server never returns other people's vote values.
-- **Fail closed.** Missing or unreadable data never routes work to an agent: an unscored item is treated as risky, unreadable run or review data shows as *Needs attention*, and an unknown relay status is never read as completed.
-- **Permissions.** Anything a person does runs `asUser()` and checks permissions: editing needs Edit permission, settings need a Jira admin. Only background jobs run as the app. Stored contracts are versioned and old shapes still read.
+- **Fail closed.** Missing or unreadable data never routes work to an agent: an unscored item is treated as risky, unreadable run or review data shows as *Needs attention*, and an unknown relay status is never read as completed. The hand-off gates (finalize, brief, dispatch) always re-score AI-Fit and never trust the stored `next.aifit.result`. A decision property that can't be updated stops a reopen or a clear, so the panel and the property never disagree.
+- **Permissions.** Anything a person does runs `asUser()` and checks permissions: editing needs Edit permission, settings need a Jira admin. Task Poker and the AI-Fit panel cache a permission check for up to 60 seconds per user and work item. Only background jobs run as the app. Stored contracts are versioned and old shapes still read.
+- **Runs, verdicts and hand-offs are kept by the app.** Work item properties can be written through the Jira REST API by anyone with Edit permission, so the app keeps its own copy of agent runs, review verdicts and the hand-off marker in Forge storage and reads that copy everywhere: the panels, the brief, the board, Rovo and the delivery stats. The properties are only the JQL index and are rewritten from the copy on every save. Data that exists only in a property shows as unverified and counts for nothing (a hand-off marker puts the card in Needs attention); a Jira admin can adopt what was stored before this change once, in AI-Fit settings (Next).
+- **AI-Fit at the gates.** The hand-off gates re-score AI-Fit instead of trusting `next.aifit.result`.
 - **Runs on Atlassian.** No external egress; all data stays in Jira and Forge storage.
 
 ## Develop
@@ -124,7 +132,7 @@ Expected bands for the demo items (default settings: Agent-ready ≥ 80, Ready w
 ```bash
 npm install
 npm test            # unit tests, including golden fixtures for the scoring engine
-npm run coverage    # coverage gates on the engine and the pure domains (enforced)
+npm run coverage    # coverage gates on the engine and every pure domain module (enforced)
 npm run typecheck
 forge lint
 forge deploy -e development
