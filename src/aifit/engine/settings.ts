@@ -14,11 +14,50 @@ import type { CriterionId, DictionaryKey, Settings } from './types';
  * version); phrases that only mean an input page replace it.
  * 7 (KAN-25): a URL written as inline code is an example, not a link; a link mark on
  * that text still counts.
+ * 8 (QA L19): the Polish terms of the risk dictionaries list their inflected forms
+ * ("płatności", "faktur", "danych osobowych"); the matcher still adds only English plurals.
  */
-export const RUBRIC_CODE_VERSION = 7;
+export const RUBRIC_CODE_VERSION = 8;
 
 export const effectiveRubricVersion = (settings: Settings): number =>
   settings.rubricVersion * 1000 + RUBRIC_CODE_VERSION;
+
+// Polish case forms of the risk terms, singular and plural (QA L19).
+const PL_PAYMENTS = [
+  'płatność',
+  'płatności',
+  'płatnością',
+  'płatnościach',
+  'płatnościami',
+  'płatnościom',
+  'faktura',
+  'faktury',
+  'faktur',
+  'fakturę',
+  'fakturze',
+  'fakturą',
+  'fakturach',
+  'fakturami',
+  'fakturom',
+];
+const PL_SECURITY = [
+  'uprawnienia',
+  'uprawnienie',
+  'uprawnień',
+  'uprawnieniu',
+  'uprawnieniem',
+  'uprawnieniach',
+  'uprawnieniami',
+  'uprawnieniom',
+  'bezpieczeństwo',
+  'bezpieczeństwa',
+  'bezpieczeństwu',
+  'bezpieczeństwem',
+  'bezpieczeństwie',
+];
+const PL_PERSONAL_DATA = ['dane osobowe', 'danych osobowych', 'danymi osobowymi', 'danym osobowym'];
+const PL_DATA_MIGRATION = ['migracja', 'migracji', 'migrację', 'migracją', 'migracje', 'migracjach', 'migracjami', 'migracjom'];
+const PL_INFRASTRUCTURE = ['infrastruktura', 'infrastruktury', 'infrastrukturze', 'infrastrukturę', 'infrastrukturą'];
 
 export const DEFAULT_DICTIONARIES: Record<DictionaryKey, string[]> = {
   acHeading: ['acceptance criteria', 'ac', 'definition of done', 'dod', 'kryteria akceptacji'],
@@ -64,13 +103,13 @@ export const DEFAULT_DICTIONARIES: Record<DictionaryKey, string[]> = {
     'card payments',
     'checkout',
     'refund',
-    'płatność',
-    'faktura',
+    // Polish terms list their inflected forms: matching adds only English plurals (QA L19).
+    ...PL_PAYMENTS,
   ],
-  security: ['security', 'permission', 'role', 'encryption', 'secret', 'vulnerability', 'uprawnienia', 'bezpieczeństwo'],
-  personalData: ['pii', 'personal data', 'gdpr', 'rodo', 'email address', 'phone number', 'dane osobowe'],
-  dataMigration: ['migration', 'delete data', 'purge', 'backfill', 'schema change', 'migracja'],
-  infrastructure: ['production config', 'terraform', 'kubernetes', 'dns', 'ci/cd', 'infrastructure', 'infrastruktura'],
+  security: ['security', 'permission', 'role', 'encryption', 'secret', 'vulnerability', ...PL_SECURITY],
+  personalData: ['pii', 'personal data', 'gdpr', 'rodo', 'email address', 'phone number', ...PL_PERSONAL_DATA],
+  dataMigration: ['migration', 'delete data', 'purge', 'backfill', 'schema change', ...PL_DATA_MIGRATION],
+  infrastructure: ['production config', 'terraform', 'kubernetes', 'dns', 'ci/cd', 'infrastructure', ...PL_INFRASTRUCTURE],
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -158,10 +197,33 @@ export function nextSettings(current: Settings, draft: Settings): Settings {
 export const LEGACY_PAYMENTS_V1: readonly string[] = ['payment', 'billing', 'invoice', 'card', 'checkout', 'refund', 'płatność', 'faktura'];
 /** The default ui list before KAN-24 (it had the bare word "form"). */
 export const LEGACY_UI_V1: readonly string[] = ['ui', 'frontend', 'ux', 'design', 'screen', 'form', 'mobile', 'web'];
+/** The default risk lists before QA L19 (one Polish form per term). */
+export const LEGACY_RISK_V1: Readonly<Partial<Record<DictionaryKey, readonly string[]>>> = {
+  payments: [
+    'payment',
+    'billing',
+    'invoice',
+    'credit card',
+    'debit card',
+    'card number',
+    'card details',
+    'card payment',
+    'card payments',
+    'checkout',
+    'refund',
+    'płatność',
+    'faktura',
+  ],
+  security: ['security', 'permission', 'role', 'encryption', 'secret', 'vulnerability', 'uprawnienia', 'bezpieczeństwo'],
+  personalData: ['pii', 'personal data', 'gdpr', 'rodo', 'email address', 'phone number', 'dane osobowe'],
+  dataMigration: ['migration', 'delete data', 'purge', 'backfill', 'schema change', 'migracja'],
+  infrastructure: ['production config', 'terraform', 'kubernetes', 'dns', 'ci/cd', 'infrastructure', 'infrastruktura'],
+};
 
 const LEGACY_DEFAULTS: ReadonlyArray<readonly [DictionaryKey, readonly string[]]> = [
   ['payments', LEGACY_PAYMENTS_V1],
   ['ui', LEGACY_UI_V1],
+  ...(Object.entries(LEGACY_RISK_V1) as [DictionaryKey, readonly string[]][]),
 ];
 
 const sameTerms = (a: unknown, b: readonly string[]) =>

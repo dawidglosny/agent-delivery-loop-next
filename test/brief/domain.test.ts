@@ -143,6 +143,11 @@ describe('descriptionText', () => {
     expect(descriptionText(extractAdf(d))).toBe('Example:\n    retry(`fn`)');
   });
 
+  it('indents every line of a multi-line code block, blank lines too (QA M2)', () => {
+    const d = adf(para(t('Run:')), { type: 'codeBlock', content: [t('npm ci\n\nnpm test\nforge lint')] }, para(t('Then open a PR.')));
+    expect(descriptionText(extractAdf(d))).toBe('Run:\n    npm ci\n    \n    npm test\n    forge lint\nThen open a PR.');
+  });
+
   it('renders a description without inline code exactly as before', () => {
     const d = adf(
       para(t('Intro with https://a.io/x')),
