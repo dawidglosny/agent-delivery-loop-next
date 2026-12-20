@@ -1,149 +1,293 @@
-// The Agent work tab: work items as a state machine, by lane. Read-only: nothing here changes Jira.
-import React from 'react';
-import { Box, Heading, Inline, Link, Lozenge, SectionMessage, Stack, Text, Tooltip, xcss } from '@forge/react';
-import { COLUMN_LABEL, COLUMNS, visibleColumns, type Card, type Column } from '../../board/domain';
+// The Agent work tab: who acts next on agent and hybrid work. Read-only: nothing here changes Jira.
+import React, { useState } from 'react';
+import { Box, Button, ButtonGroup, DynamicTable, Heading, Inline, Link, Lozenge, SectionMessage, Stack, Text, xcss } from '@forge/react';
+import { COLUMN_LABEL, UNVERIFIED_TAG, waitingDays, waitingText, type Card, type Column } from '../../board/domain';
+import { trackRecordText, type LaneRecord } from '../../outcome/lanes';
 import type { ProjectView } from '../../project/resolvers';
 
-const COLUMN_APPEARANCE: Record<Column, 'default' | 'inprogress' | 'moved' | 'success' | 'removed'> = {
-  ready: 'default',
-  dispatched: 'inprogress',
-  review: 'moved',
-  landed: 'success',
-  rework: 'removed',
+type Board = ProjectView['board'];
+type LozengeAppearance = 'default' | 'inprogress' | 'moved' | 'new' | 'removed' | 'success';
+
+const STATE_APPEARANCE: Record<Column, LozengeAppearance> = {
   attention: 'removed',
+  rework: 'moved',
+  review: 'inprogress',
+  ready: 'new',
+  dispatched: 'inprogress',
+  landed: 'success',
 };
 
-const columnBox = xcss({ width: '240px', minWidth: '240px' });
-const cardBox = xcss({
-  borderColor: 'color.border',
-  borderStyle: 'solid',
-  borderWidth: 'border.width',
-  borderRadius: 'border.radius',
-  padding: 'space.100',
-  backgroundColor: 'elevation.surface.raised',
-});
-// The board scrolls inside its own box, so the Jira page never scrolls sideways.
-const frame = xcss({ width: '100%', maxWidth: '100%', minWidth: '0', overflow: 'hidden' });
-const scroll = xcss({ overflowX: 'auto', width: '100%', maxWidth: '100%' });
+const tile = xcss({ backgroundColor: 'color.background.neutral', borderRadius: 'border.radius', padding: 'space.150', minWidth: '200px' });
+const frame = xcss({ width: '100%', maxWidth: '100%', minWidth: '0' });
 
-const CardView = ({ c }: { c: Card }) => (
-  <Box xcss={cardBox}>
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+const Tile = ({ label, value, detail }: { label: string; value: number; detail: string }) => (
+  <Box xcss={tile}>
     <Stack space="space.050">
-      <Inline space="space.050" alignBlock="center" shouldWrap>
-        <Link href={`/browse/${c.key}`}>{c.key}</Link>
-        <Text size="small" color="color.text.subtle">
-          {c.label}
-        </Text>
-      </Inline>
-      <Text size="small">{c.summary}</Text>
       <Text size="small" color="color.text.subtle">
-        {c.reason}
+        {label}
       </Text>
-      {c.tags.length > 0 && (
-        <Inline space="space.050" shouldWrap>
-          {c.tags.map((t) =>
-            t.tooltip ? (
-              <Tooltip key={t.label} content={t.tooltip}>
-                <Lozenge appearance={t.appearance}>{t.label}</Lozenge>
-              </Tooltip>
-            ) : (
-              <Lozenge key={t.label} appearance={t.appearance}>
-                {t.label}
-              </Lozenge>
-            ),
-          )}
-        </Inline>
-      )}
-      {c.tags
-        .filter((t) => t.explain && t.tooltip)
+      <Heading size="medium">{String(value)}</Heading>
+      <Text size="small" color="color.text.subtle">
+        {detail}
+      </Text>
+    </Stack>
+  </Box>
+);
+
+/**
+ * Only the warnings (tags with `explain`), with their reason readable without a mouse. The run and review state is
+ * already in the Next step cell, and unverified data has one banner for the whole tab.
+ */
+const Tags = ({ c }: { c: Card }) => {
+  const tags = c.tags.filter((t) => t.explain && t.label !== UNVERIFIED_TAG);
+  if (!tags.length) return null;
+  return (
+    <Stack space="space.050">
+      <Inline space="space.050" shouldWrap>
+        {tags.map((t) => (
+          <Lozenge key={t.label} appearance={t.appearance}>
+            {t.label}
+          </Lozenge>
+        ))}
+      </Inline>
+      {tags
+        .filter((t) => t.tooltip)
         .map((t) => (
           <Text key={`why-${t.label}`} size="small" color="color.text.subtle">
             {`${t.label.replace(/\?$/, '')}: ${t.tooltip}`}
           </Text>
         ))}
     </Stack>
-  </Box>
+  );
+};
+
+const ItemCell = ({ c }: { c: Card }) => (
+  <Stack space="space.050">
+    <Stack space="space.0">
+      <Link href={`/browse/${c.key}`}>{c.key}</Link>
+      <Text>{c.summary}</Text>
+    </Stack>
+    <Tags c={c} />
+  </Stack>
 );
 
-export const AgentBoard = ({ board }: { board: ProjectView['board'] }) => {
-  const total = COLUMNS.reduce((n, c) => n + board.counts[c], 0);
+const NextCell = ({ c }: { c: Card }) => (
+  <Stack space="space.050">
+    {c.next && (
+      <Inline space="space.075" alignBlock="center" shouldWrap>
+        <Lozenge appearance={STATE_APPEARANCE[c.column]}>{COLUMN_LABEL[c.column]}</Lozenge>
+        <Text weight="medium">{c.next}</Text>
+      </Inline>
+    )}
+    <Text size="small" color="color.text.subtle">
+      {c.reason}
+    </Text>
+  </Stack>
+);
+
+const laneName = (b: Board, key: string) => b.lanes.find((l) => l.key === key)?.name ?? key;
+
+// Widths in percent, so the date column does not wrap.
+const HEAD = (step: string, last: string) => ({
+  cells: [
+    { key: 'item', content: 'Work item', width: 42 },
+    { key: 'lane', content: 'Lane', width: 10 },
+    { key: 'next', content: step, width: 36 },
+    { key: 'wait', content: last, width: 12 },
+  ],
+});
+
+const rows = (cards: Card[], b: Board, now: number) =>
+  cards.map((c) => ({
+    key: c.id,
+    cells: [
+      { key: 'item', content: <ItemCell c={c} /> },
+      { key: 'lane', content: <Text size="small">{laneName(b, c.lane)}</Text> },
+      { key: 'next', content: <NextCell c={c} /> },
+      {
+        key: 'wait',
+        content: (
+          <Text size="small" color="color.text.subtle">
+            {c.column === 'landed' ? (c.since ? c.since.slice(0, 10) : '—') : waitingText(waitingDays(c.since, now))}
+          </Text>
+        ),
+      },
+    ],
+  }));
+
+const LANE_HEAD = {
+  cells: [
+    { key: 'lane', content: 'Lane' },
+    { key: 'person', content: 'Waiting on you' },
+    { key: 'agent', content: 'With the agent' },
+    { key: 'done', content: 'Landed' },
+    { key: 'record', content: 'Track record' },
+  ],
+};
+
+export const AgentBoard = ({ board, byLane }: { board: Board; byLane: LaneRecord[] | null }) => {
+  const [lane, setLane] = useState<string | null>(null);
+  const [showLanded, setShowLanded] = useState(false);
+  const now = Date.now();
+  const only = (cards: Card[]) => (lane ? cards.filter((c) => c.lane === lane) : cards);
+  const person = only(board.queue.person);
+  const agent = only(board.queue.agent);
+  const done = only(board.queue.done);
+  const total = board.queue.person.length + board.queue.agent.length + board.queue.done.length;
+  const count = (col: Column) => person.filter((c) => c.column === col).length;
+  const breakdown = [
+    [count('attention'), 'needs attention', 'need attention'],
+    [count('rework'), 'to rework', 'to rework'],
+    [count('review'), 'to review', 'to review'],
+    [count('ready'), 'to hand off', 'to hand off'],
+  ]
+    .filter(([n]) => (n as number) > 0)
+    .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
+    .join(' · ');
+  const oldest = agent.reduce<number | null>((m, c) => {
+    const d = waitingDays(c.since, now);
+    return d === null ? m : Math.max(m ?? 0, d);
+  }, null);
+  const reworked = done.filter((c) => c.reworked).length;
   const s = board.skipped;
-  // The column that needs a person, named up front: it can sit off-screen on a narrow board.
-  const attention = board.lanes.flatMap((l) => l.cells.attention.cards.map((c) => c.key));
-  const attentionMore = board.counts.attention - attention.length;
-  // Empty columns take space and say nothing; the counts above still list all six.
-  const columns = visibleColumns(board.counts);
-  const hidden = COLUMNS.filter((c) => !columns.includes(c)).map((c) => COLUMN_LABEL[c]);
+
   return (
     <Box xcss={frame}>
-      <Stack space="space.200">
+      <Stack space="space.250">
         <Text size="small" color="color.text.subtle">
-          Read-only view. Columns come from the decision, lane rules, agent runs, reviews and the Jira status. Change them in Task Poker, the run form
-          or the work item.
+          Who acts next on work decided for an agent or both. Read-only: act in Task Poker, the run form or the work item.
         </Text>
-        <Inline space="space.150" shouldWrap>
-          {COLUMNS.map((c) => (
-            <Inline key={c} space="space.050" alignBlock="center">
-              <Lozenge appearance={COLUMN_APPEARANCE[c]}>{COLUMN_LABEL[c]}</Lozenge>
-              <Text weight="medium">{String(board.counts[c])}</Text>
-            </Inline>
-          ))}
-        </Inline>
+
         {board.dispatchUnavailable && (
           <SectionMessage appearance="warning">
-            <Text>Dispatch markers are unavailable right now, so open cards are shown as needing attention. Refresh to try again.</Text>
+            <Text>Dispatch markers are unavailable right now, so open work items are shown as needing attention. Refresh to try again.</Text>
           </SectionMessage>
         )}
-        {board.counts.attention > 0 && (
+        {board.unverified > 0 && (
           <SectionMessage appearance="warning">
-            <Text>{`Needs attention: ${attention.join(', ')}${attentionMore > 0 ? ` and ${attentionMore} more` : ''}. Each card says what a person needs to do.`}</Text>
+            <Text>{`${plural(board.unverified, 'work item has', 'work items have')} run, review or hand-off data saved outside the app (or before verified storage). It is not trusted or counted. A Jira admin can adopt it in AI-Fit settings (Next).`}</Text>
           </SectionMessage>
         )}
-        {total === 0 && <Text>No agent or hybrid work is decided yet. Run Task Poker on a work item to start.</Text>}
-        {board.lanes.map((lane) => (
-          <Stack key={lane.key} space="space.100">
-            <Heading size="xsmall">{`${lane.name} (${lane.total})`}</Heading>
-            <Box xcss={scroll}>
-              <Inline space="space.100" alignBlock="start">
-                {columns.map((c) => {
-                  const cell = lane.cells[c];
-                  return (
-                    <Box key={c} xcss={columnBox}>
-                      <Stack space="space.075">
-                        <Text size="small" weight="medium" color="color.text.subtle">
-                          {`${COLUMN_LABEL[c]} (${cell.cards.length + cell.more})`}
-                        </Text>
-                        {cell.cards.map((card) => (
-                          <CardView key={card.id} c={card} />
-                        ))}
-                        {cell.more > 0 && <Text size="small" color="color.text.subtle">{`+${cell.more} more`}</Text>}
-                      </Stack>
-                    </Box>
-                  );
-                })}
+
+        {total === 0 ? (
+          <Text>No agent or hybrid work is decided yet. Run Task Poker on a work item to start.</Text>
+        ) : (
+          <>
+            {board.lanes.length > 1 && (
+              <ButtonGroup label="Filter by lane">
+                <Button isSelected={lane === null} onClick={() => setLane(null)}>
+                  All lanes
+                </Button>
+                {board.lanes.map((l) => (
+                  <Button key={l.key} isSelected={lane === l.key} onClick={() => setLane(l.key)}>
+                    {`${l.name} (${l.total})`}
+                  </Button>
+                ))}
+              </ButtonGroup>
+            )}
+
+            <Inline space="space.150" shouldWrap>
+              <Tile label="Waiting on you" value={person.length} detail={breakdown || 'Nothing to do'} />
+              <Tile
+                label="With the agent"
+                value={agent.length}
+                detail={agent.length ? `Oldest hand-off: ${waitingText(oldest)}` : 'Nothing handed off'}
+              />
+              <Tile
+                label={`Landed (last 14 days)`}
+                value={done.length}
+                detail={done.length ? `${reworked} reworked before landing` : 'Nothing landed yet'}
+              />
+            </Inline>
+
+            <Stack space="space.100">
+              <Heading size="small">Waiting on you</Heading>
+              <DynamicTable
+                head={HEAD('Next step', 'Waiting')}
+                rows={rows(person, board, now)}
+                rowsPerPage={10}
+                emptyView={<Text>Nothing is waiting on a person.</Text>}
+              />
+            </Stack>
+
+            <Stack space="space.100">
+              <Heading size="small">With the agent</Heading>
+              <DynamicTable
+                head={HEAD('Next step', 'Handed off')}
+                rows={rows(agent, board, now)}
+                rowsPerPage={10}
+                emptyView={<Text>No work is with an agent. Hand off a work item from Waiting on you.</Text>}
+              />
+            </Stack>
+
+            {!lane && (
+              <Stack space="space.100">
+                <Heading size="small">Lanes</Heading>
+                <DynamicTable
+                  head={LANE_HEAD}
+                  rows={board.lanes.map((l) => {
+                    const rec = byLane?.find((r) => r.key === l.key);
+                    return {
+                      key: l.key,
+                      cells: [
+                        {
+                          key: 'lane',
+                          content: (
+                            <Button appearance="subtle" onClick={() => setLane(l.key)}>
+                              {l.name}
+                            </Button>
+                          ),
+                        },
+                        { key: 'person', content: <Text>{String(l.actors.person)}</Text> },
+                        { key: 'agent', content: <Text>{String(l.actors.agent)}</Text> },
+                        { key: 'done', content: <Text>{String(l.actors.done)}</Text> },
+                        {
+                          key: 'record',
+                          content: (
+                            <Text size="small" color="color.text.subtle">
+                              {byLane ? trackRecordText(rec) : 'Unavailable right now'}
+                            </Text>
+                          ),
+                        },
+                      ],
+                    };
+                  })}
+                />
+                {board.emptyLanes.length > 0 && (
+                  <Text size="small" color="color.text.subtle">{`No work in: ${board.emptyLanes.join(', ')}.`}</Text>
+                )}
+              </Stack>
+            )}
+
+            <Stack space="space.100">
+              <Inline space="space.100" alignBlock="center">
+                <Heading size="small">{`Landed (${done.length})`}</Heading>
+                {done.length > 0 && (
+                  <Button appearance="subtle" onClick={() => setShowLanded(!showLanded)}>
+                    {showLanded ? 'Hide' : 'Show'}
+                  </Button>
+                )}
               </Inline>
-            </Box>
-          </Stack>
-        ))}
-        {hidden.length > 0 && <Text size="small" color="color.text.subtle">{`Hidden because they are empty: ${hidden.join(', ')}.`}</Text>}
-        {board.emptyLanes.length > 0 && <Text size="small" color="color.text.subtle">{`Empty lanes: ${board.emptyLanes.join(', ')}`}</Text>}
-        {s.human > 0 && (
-          <Text
-            size="small"
-            color="color.text.subtle"
-          >{`${s.human} work ${s.human === 1 ? 'item is' : 'items are'} decided for a human: see Work items.`}</Text>
+              {showLanded && <DynamicTable head={HEAD('How it landed', 'Done on')} rows={rows(done, board, now)} rowsPerPage={10} />}
+            </Stack>
+          </>
         )}
-        {s.voting > 0 && (
-          <Text
-            size="small"
-            color="color.text.subtle"
-          >{`${s.voting} work ${s.voting === 1 ? 'item is' : 'items are'} being re-decided in Task Poker.`}</Text>
-        )}
-        <Text size="small" color="color.text.subtle">
-          {board.landedUnavailable
-            ? 'Landed is unavailable right now: the search for Done work items failed.'
-            : `Landed shows work items done in the last 14 days${board.landedTruncated ? ', from the 50 most recently updated Done items' : ''}. Other columns use the first 100 open work items in rank order.`}
-        </Text>
+
+        <Stack space="space.050">
+          {s.human > 0 && (
+            <Text size="small" color="color.text.subtle">{`${plural(s.human, 'work item is', 'work items are')} decided for a human: see Work items.`}</Text>
+          )}
+          {s.voting > 0 && (
+            <Text size="small" color="color.text.subtle">{`${plural(s.voting, 'work item is', 'work items are')} being re-decided in Task Poker.`}</Text>
+          )}
+          <Text size="small" color="color.text.subtle">
+            {board.landedUnavailable
+              ? 'Landed is unavailable right now: the search for Done work items failed.'
+              : `Landed shows work items done in the last 14 days${board.landedTruncated ? ', from the 50 most recently updated Done items' : ''}. The other lists use the first 100 open work items in rank order.`}
+          </Text>
+        </Stack>
       </Stack>
     </Box>
   );

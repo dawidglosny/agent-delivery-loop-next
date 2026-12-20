@@ -404,7 +404,7 @@ const App = () => {
           </Stack>
         </TabPanel>
         <TabPanel>
-          <AgentBoard board={res.data.board} />
+          <AgentBoard board={res.data.board} byLane={res.data.outcomes?.byLane ?? null} />
         </TabPanel>
       </Tabs>
     </Stack>

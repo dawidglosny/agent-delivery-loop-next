@@ -25,6 +25,7 @@ import {
   URGENCY,
   visibleColumns,
   waitingDays,
+  waitingText,
   type BoardInput,
   type Card,
 } from '../../src/board/domain';
@@ -431,6 +432,16 @@ describe('next step, who acts and since when (Agent work redesign)', () => {
     expect(card({ runs: { schemaVersion: 1, runs: 'x' } })).toMatchObject({ next: 'Check the run data', since: null });
   });
 
+  it('marks landed work reworked when it was reopened or changes were requested for this decision, like the stats', () => {
+    expect(card({ done: true, outcome: outcome() }).reworked).toBe(false);
+    expect(card({ done: true, outcome: outcome({ reworkCount: 1 }) }).reworked).toBe(true);
+    const asked = reviews(review({ verdict: 'changes-requested' }), review({ id: 'v2', runId: 'r2', reviewedAt: '2026-12-13T10:00:00.000Z' }));
+    expect(card({ done: true, outcome: outcome(), runs: runs(run('r1'), run('r2', { recordedAt: '2026-12-12T10:00:00.000Z' })), reviews: asked }).reworked).toBe(true);
+    // A verdict for an earlier decision does not count, and open work is never marked.
+    expect(card({ done: true, outcome: outcome(), reviews: reviews(review({ verdict: 'changes-requested', decidedAt: D0 })) }).reworked).toBe(false);
+    expect(card({ runs: runs(run('r1')), reviews: reviews(review({ verdict: 'changes-requested' })) }).reworked).toBe(false);
+  });
+
   it('a reopen waits at least since the last Done (no reopen time is stored); older outcomes use the first Done', () => {
     const reopened = (o: Record<string, unknown>) => card({ outcome: outcome({ state: 'open', reworkCount: 1, ...o }) });
     expect(reopened({})).toMatchObject({ column: 'rework', next: 'Hand off again with the brief', since: '2026-12-15T10:00:00.000Z' });
@@ -454,6 +465,9 @@ describe('waitingDays', () => {
     expect(waitingDays('2026-12-16T12:00:01.000Z', NOW)).toBe(2);
     expect(waitingDays('2026-12-25T10:00:00.000Z', NOW)).toBe(0);
   });
+  it('reads as today, 1 day, n days or a dash', () => {
+    expect([0, 1, 4, null].map(waitingText)).toEqual(['today', '1 day', '4 days', '—']);
+  });
   it('is null when the date is missing or unreadable', () => {
     expect(waitingDays(null, NOW)).toBeNull();
     expect(waitingDays('', NOW)).toBeNull();
@@ -463,7 +477,7 @@ describe('waitingDays', () => {
 
 describe('sortByUrgency', () => {
   const c = (key: string, column: Card['column'], since: string | null): Card =>
-    ({ id: key, key, summary: '', label: '', column, reason: '', actor: ACTOR_OF[column], next: null, since, tags: [], lane: 'tests' }) as Card;
+    ({ id: key, key, summary: '', label: '', column, reason: '', actor: ACTOR_OF[column], next: null, since, reworked: false, tags: [], lane: 'tests' }) as Card;
 
   it('orders by column urgency, then the longest wait, undated after dated, then by key in number order', () => {
     const out = sortByUrgency([

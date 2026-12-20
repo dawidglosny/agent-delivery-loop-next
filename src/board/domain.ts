@@ -5,7 +5,7 @@ import { decisionLabel, type DecisionProperty } from '../poker/domain/property';
 import { decisionLaneState, isRoutable, laneRiskWarning, toGuardReadiness, type LaneRef } from '../poker/domain/lanes';
 import { readRuns, statusLabel, type Run } from '../run/domain';
 import { laneFit, runFit } from '../poker/domain/fit';
-import { latestRun, readReviews, reviewState } from '../review/domain';
+import { latestRun, readReviews, reviewRework, reviewState } from '../review/domain';
 import { readDispatch, viaText } from '../dispatch/domain';
 import { isUnverified, UNVERIFIED_TEXT } from '../ledger/domain';
 
@@ -75,6 +75,8 @@ export type Card = {
   next: string | null;
   /** When the card entered its current state (ISO), or null when no stored date says so. */
   since: string | null;
+  /** Landed after rework for this decision: reopened after Done, or changes requested on a run. */
+  reworked: boolean;
   tags: Tag[];
   lane: string;
   /** Open blockers that keep a decided, not yet handed-off item out of "To hand off" (QA M6). */
@@ -191,6 +193,7 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
     actor: ACTOR_OF[column],
     next,
     since: since || null,
+    reworked: false,
     tags,
     lane,
   });
@@ -202,8 +205,12 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
     if (outcome && outcome.decidedAt !== d.decidedAt) return card('landed', `Done${on}, before the current decision (${day(d.decidedAt)}).`, null, when);
     // QA L18: a reopen for this decision is part of how the work landed.
     const n = outcome?.reworkCount ?? 0;
-    const landed = (why: string) =>
-      card('landed', n > 0 ? `${why} Reopened after Done ${n} ${n === 1 ? 'time' : 'times'} before this.` : why, null, when);
+    // Same rule as the delivery stats (isReworked): reopened, or changes requested for this decision.
+    const reworked = n > 0 || reviewRework(i.reviews, d.decidedAt);
+    const landed = (why: string) => ({
+      ...card('landed', n > 0 ? `${why} Reopened after Done ${n} ${n === 1 ? 'time' : 'times'} before this.` : why, null, when),
+      reworked,
+    });
     if (!latest) return landed(`Done${on}, no run recorded.`);
     if (review?.kind === 'approved') return landed(`Done${on}, approved by review.`);
     if (review?.kind === 'changes-requested') return landed(`Done${on} after changes were requested.`);
@@ -294,6 +301,12 @@ export const visibleColumns = (counts: Record<Column, number>): Column[] => {
 export function waitingDays(since: string | null, now: number): number | null {
   const t = since ? Date.parse(since) : NaN;
   return Number.isNaN(t) ? null : Math.max(0, Math.floor((now - t) / DAY_MS));
+}
+
+/** "today", "1 day", "4 days", or "—" when there is no date. */
+export function waitingText(days: number | null): string {
+  if (days === null) return '—';
+  return days === 0 ? 'today' : `${days} ${days === 1 ? 'day' : 'days'}`;
 }
 
 const keyOrder = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
