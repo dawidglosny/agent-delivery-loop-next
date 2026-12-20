@@ -9,6 +9,7 @@ import { appendReview, type Review } from '../../src/review/domain';
 import { toDispatch } from '../../src/dispatch/domain';
 import { UNVERIFIED, UNVERIFIED_TEXT } from '../../src/ledger/domain';
 import {
+  ACTOR_OF,
   buildBoard,
   COLUMN_LABEL,
   COLUMNS,
@@ -18,9 +19,12 @@ import {
   inLandedWindow,
   REMOVED_LANE,
   NO_LANE,
+  sortByUrgency,
   stateOf,
   SUMMARY_MAX,
+  URGENCY,
   visibleColumns,
+  waitingDays,
   type BoardInput,
   type Card,
 } from '../../src/board/domain';
@@ -390,5 +394,125 @@ describe('Work items and the board agree (board review)', () => {
     const counts = Object.fromEntries(COLUMNS.map((c) => [c, 0])) as Parameters<typeof visibleColumns>[0];
     expect(visibleColumns(counts)).toEqual(COLUMNS);
     expect(visibleColumns({ ...counts, landed: 3, review: 1 })).toEqual(['review', 'landed']);
+  });
+});
+
+describe('next step, who acts and since when (Agent work redesign)', () => {
+  const blockedBy = (...keys: string[]) =>
+    ({ score: 72, band: 'hybrid', bandCapped: false, criteria: [], isEmpty: false, gaps: [{ id: 'C4.1', missing: 10, params: { keys } }] }) as unknown as StoredResult;
+  const dispatched = toDispatch({ decidedAt: D1, lane: 'tests', at: '2026-12-02T10:00:00.000Z', by: 'acc', via: 'brief-comment' });
+
+  it('gives every column a next step, an actor and the date it entered the column', () => {
+    expect(card()).toMatchObject({ column: 'ready', actor: 'person', next: 'Hand off with the brief', since: D1 });
+    expect(card({ dispatch: dispatched })).toMatchObject({ column: 'dispatched', actor: 'agent', next: "Record the agent's report", since: '2026-12-02T10:00:00.000Z' });
+    expect(card({ runs: runs(run('r1')) })).toMatchObject({ column: 'review', actor: 'person', next: 'Review the run', since: '2026-12-10T10:00:00.000Z' });
+    expect(card({ runs: runs(run('r1')), reviews: reviews(review()) })).toMatchObject({
+      column: 'review',
+      next: 'Merge and move to Done',
+      since: '2026-12-11T10:00:00.000Z',
+    });
+    expect(card({ runs: runs(run('r1')), reviews: reviews(review({ verdict: 'changes-requested' })) })).toMatchObject({
+      column: 'rework',
+      actor: 'person',
+      next: "Hand off again with the reviewer's note",
+      since: '2026-12-11T10:00:00.000Z',
+    });
+    expect(card({ done: true, outcome: outcome() })).toMatchObject({ column: 'landed', actor: 'done', next: null, since: '2026-12-15T10:00:00.000Z' });
+  });
+
+  it('Needs attention names what a person does: unblock, answer, retry, re-decide or check the data', () => {
+    expect(card({ readiness: blockedBy('KAN-28') })).toMatchObject({ next: 'Finish KAN-28', since: D1 });
+    expect(card({ readiness: blockedBy('KAN-28', 'KAN-29', 'KAN-30') }).next).toBe('Finish KAN-28, KAN-29 and KAN-30');
+    expect(card({ runs: runs(run('r1', { status: 'needs-input' })) })).toMatchObject({ next: "Answer the agent's question", since: '2026-12-10T10:00:00.000Z' });
+    for (const status of ['failed', 'timeout', 'stalled'] as const) expect(card({ runs: runs(run('r1', { status })) }).next).toBe('Retry the run or re-decide');
+    expect(card({ decision: decision({ reviewer: 'agent' }) })).toMatchObject({ column: 'attention', next: 'Re-decide in Task Poker', since: D1 });
+    // No stored date says when untrusted or unreadable data arrived: since stays null rather than guessed.
+    expect(card({ runs: UNVERIFIED })).toMatchObject({ next: 'Check the run data', since: null });
+    expect(card({ runs: { schemaVersion: 1, runs: 'x' } })).toMatchObject({ next: 'Check the run data', since: null });
+  });
+
+  it('a reopen waits at least since the last Done (no reopen time is stored); older outcomes use the first Done', () => {
+    const reopened = (o: Record<string, unknown>) => card({ outcome: outcome({ state: 'open', reworkCount: 1, ...o }) });
+    expect(reopened({})).toMatchObject({ column: 'rework', next: 'Hand off again with the brief', since: '2026-12-15T10:00:00.000Z' });
+    expect(reopened({ lastDoneAt: '' }).since).toBe('2026-12-15T10:00:00.000Z');
+    expect(reopened({ lastDoneAt: '', firstDoneAt: '' }).since).toBeNull();
+  });
+
+  it('every column has an actor and an urgency, attention first and landed last', () => {
+    for (const c of COLUMNS) {
+      expect(ACTOR_OF[c]).toBeDefined();
+      expect(URGENCY[c]).toBeDefined();
+    }
+    expect([...COLUMNS].sort((a, b) => URGENCY[a] - URGENCY[b])).toEqual(['attention', 'rework', 'review', 'ready', 'dispatched', 'landed']);
+  });
+});
+
+describe('waitingDays', () => {
+  it('counts whole days, 0 on the same day, never negative', () => {
+    expect(waitingDays('2026-12-19T01:00:00.000Z', NOW)).toBe(0);
+    expect(waitingDays('2026-12-16T12:00:00.000Z', NOW)).toBe(3);
+    expect(waitingDays('2026-12-16T12:00:01.000Z', NOW)).toBe(2);
+    expect(waitingDays('2026-12-25T10:00:00.000Z', NOW)).toBe(0);
+  });
+  it('is null when the date is missing or unreadable', () => {
+    expect(waitingDays(null, NOW)).toBeNull();
+    expect(waitingDays('', NOW)).toBeNull();
+    expect(waitingDays('not a date', NOW)).toBeNull();
+  });
+});
+
+describe('sortByUrgency', () => {
+  const c = (key: string, column: Card['column'], since: string | null): Card =>
+    ({ id: key, key, summary: '', label: '', column, reason: '', actor: ACTOR_OF[column], next: null, since, tags: [], lane: 'tests' }) as Card;
+
+  it('orders by column urgency, then the longest wait, undated after dated, then by key in number order', () => {
+    const out = sortByUrgency([
+      c('KAN-10', 'ready', null),
+      c('KAN-2', 'ready', '2026-12-10T00:00:00.000Z'),
+      c('KAN-9', 'ready', null),
+      c('KAN-3', 'ready', '2026-12-01T00:00:00.000Z'),
+      c('KAN-4', 'review', '2026-12-18T00:00:00.000Z'),
+      c('KAN-5', 'attention', null),
+      c('KAN-6', 'rework', '2026-12-18T00:00:00.000Z'),
+    ]).map((x) => x.key);
+    expect(out).toEqual(['KAN-5', 'KAN-6', 'KAN-4', 'KAN-3', 'KAN-2', 'KAN-9', 'KAN-10']);
+  });
+
+  it('lists landed work most recent first, and does not change the input', () => {
+    const input = [c('KAN-1', 'landed', '2026-12-01T00:00:00.000Z'), c('KAN-2', 'landed', '2026-12-15T00:00:00.000Z')];
+    expect(sortByUrgency(input).map((x) => x.key)).toEqual(['KAN-2', 'KAN-1']);
+    expect(input.map((x) => x.key)).toEqual(['KAN-1', 'KAN-2']);
+  });
+});
+
+describe('buildBoard: queue by actor, lane actor counts and one unverified count', () => {
+  it('splits every card (not capped) by who acts next, sorted, and counts per lane', () => {
+    const many = Array.from({ length: 10 }, (_, k) => input({ id: `r${k}`, key: `KAN-${k + 1}` }));
+    const b = buildBoard(
+      [
+        ...many,
+        input({ id: 'a', key: 'KAN-20', runs: UNVERIFIED }),
+        input({ id: 'd', key: 'KAN-21', dispatch: toDispatch({ decidedAt: D1, lane: 'tests', at: D1, by: 'acc', via: 'marked' }) }),
+        input({ id: 'l', key: 'KAN-22', done: true, outcome: outcome(), decision: decision({ lane: 'feature', laneMode: 'plan-first' }) }),
+        input({ id: 'h', decision: decision({ option: 'human', lane: null, laneMode: null, reviewer: null }) }),
+      ],
+      LANES,
+      NOW,
+      8,
+    );
+    expect(b.queue.person).toHaveLength(11);
+    expect(b.queue.person[0]!.key).toBe('KAN-20');
+    expect(b.queue.person[1]!.key).toBe('KAN-1');
+    expect(b.queue.agent.map((x) => x.key)).toEqual(['KAN-21']);
+    expect(b.queue.done.map((x) => x.key)).toEqual(['KAN-22']);
+    expect(b.lanes.find((l) => l.key === 'tests')!.actors).toEqual({ person: 11, agent: 1, done: 0 });
+    expect(b.lanes.find((l) => l.key === 'feature')!.actors).toEqual({ person: 0, agent: 0, done: 1 });
+    expect(b.unverified).toBe(1);
+  });
+
+  it('an empty board has empty queues and nothing unverified', () => {
+    const b = buildBoard([], LANES, NOW);
+    expect(b.queue).toEqual({ person: [], agent: [], done: [] });
+    expect(b.unverified).toBe(0);
   });
 });
