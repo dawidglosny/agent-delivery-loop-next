@@ -1,8 +1,10 @@
 # Agent Delivery Loop — Next
 
-> Working copy for the post-Codegeist roadmap ([docs/ROADMAP.md](docs/ROADMAP.md)): lanes, evidence-based routing, agent run results, review sign-off and the board as a state machine. It is a separate Forge app (titles end in "(Next)", issue properties start with `next.`, JQL aliases with `next…`), so it can run next to the Codegeist version on the same site for comparison. The Codegeist version lives at https://github.com/dawidglosny/agent-delivery-loop.
-
 A Forge app for Jira Cloud that helps a software team decide **which work items to hand to an AI coding agent, how, and who signs off on the result**. Jira stays the policy layer: the app never runs code, holds repository credentials or merges anything.
+
+**Who it is for:** tech leads, product managers and reviewers on teams that already use coding agents (Claude Code, GitHub Copilot coding agent, Cursor, Rovo Dev). Those agents execute work; this app governs whether a work item goes to one, under which rules, and who signs off.
+
+Module titles end in "(Next)" and everything the app stores is namespaced (`next.` properties, `next…` JQL aliases), so it can run next to an earlier version of the app on the same site.
 
 ## The loop
 
@@ -24,6 +26,7 @@ A Forge app for Jira Cloud that helps a software team decide **which work items 
 4. **Dispatch.** Adding the brief as a comment, or clicking *Mark as dispatched*, records the hand-off for the current decision.
 5. **Run result.** When the agent reports back, *Record run result* stores its status (`completed`, `failed`, `timeout`, `stalled` or `needs-input`), summary, gate results, files and pull request in an *Agent run* section under the decision.
    - Paste the agent's *Report back* text, or a delegate-relay `result.json` (the result file of [delegate-skills](https://github.com/amElnagdy/delegate-skills)), to fill the form. A person still checks every field and saves.
+   - Or the agent reports itself: the `report-agent-run` Rovo action and MCP tool store the same report, recorded as the calling user and marked *Reported by the agent itself through Rovo or MCP*.
    - A run is the agent's own report, never a sign-off.
    - Files outside the lane's kind are flagged.
 6. **Review sign-off.** Another person with edit permission (never the one who recorded the run) can *Approve* or *Request changes* on the latest completed run. A newer run or a re-decide makes the verdict out of date. A reviewed run is never rewritten: saving it again records a new run, so the verdict goes out of date. A verdict never changes the work item's status. Runs and verdicts are kept in the app's own storage; the work item properties are only their search index (see Security).
@@ -38,7 +41,12 @@ A Forge app for Jira Cloud that helps a software team decide **which work items 
 - **agent lanes**: implementer, mode, kind, model, verification gates and scope;
 - a button that creates demo work items.
 
-**Rovo.** The app ships a read-only **Rovo agent** (*Delegation advisor (Next)*) with four actions: readiness, decision, agent brief and delegation candidates. The same tools are exposed as a **Rovo MCP server** (*Agent Delivery Loop (Next)*).
+**Rovo and MCP.** The app ships a **Rovo agent** (*Delegation advisor (Next)*) with five actions, and exposes the same five as tools of a **Rovo MCP server** (*Agent Delivery Loop (Next)*), so any MCP client (Claude Code, Cursor, Rovo Dev…) can use them:
+- `list-delegation-candidates`, `get-readiness`, `get-delegation`: what can be delegated and why;
+- `get-agent-brief`: the brief of a work item the team delegated (refused, with the next step, when there is no decision);
+- `report-agent-run`: the agent reports its run back. It is stored as the agent's own unverified claim; a person other than the caller still reviews it. It needs an agent or hybrid decision and Edit permission, and an unknown status is never read as completed.
+
+All actions run as the user, so Jira permissions apply.
 
 ## Stored data and JQL
 
@@ -68,7 +76,7 @@ nextTpDecidedAt >= -7d
 
 ## Install
 
-This line is not distributed yet: there is no public installation link. Install it from the development environment (see [Develop](#develop)):
+Until a distribution link is published, install it from the development environment (see [Develop](#develop)):
 
 1. `forge deploy -e development`, then `forge install -e development --site <your-site>.atlassian.net --product jira`, and approve the permissions.
 2. As a Jira admin, open **Settings (gear) → Apps → Agent Delivery Loop settings (Next)**, choose a project in *Demo data* and click **Create demo work items**. This creates six work items labelled `demo-adl`, scores them in the background (a few seconds) and links one as blocked by another.
@@ -113,7 +121,23 @@ Expected bands for the demo items (default settings: Agent-ready ≥ 80, Ready w
 - A lane's *Kind* (Any work, Tests only, Docs only, UI and its tests) turns on the lane-fit warning.
 - Lanes saved before *Kind* existed get one for the default keys (tests, docs, ui); every other lane reads as *Any work*. Lanes saved before *Scope* existed read with an empty scope.
 
-**8. Rovo (sites with Rovo enabled).** Open Rovo chat → Agents → **Delegation advisor (Next)** and ask *"Which work items in <PROJECT KEY> can we hand to an agent?"* or *"Is <KEY> ready for an agent?"*. The agent only repeats what the app's actions return and never changes work items. *Not yet tested live: the test site has no Rovo.*
+**8. Rovo (sites with Rovo enabled).** Open Rovo chat → Agents → **Delegation advisor (Next)** and ask:
+- *"Which work items in <PROJECT KEY> can we hand to an agent?"* or *"Is <KEY> ready for an agent?"*;
+- *"Give me the agent brief for <KEY>"*: on the decided item you get the brief; on an undecided one, the refusal names the next step;
+- *"The agent finished <KEY>. Record its run with this report:"* followed by a *Report back* section. Rovo asks you to confirm, then the run appears under *Agent run* in the Task Poker panel, waiting for another person's review.
+
+The agent only repeats what the actions return. Its only write is `report-agent-run`.
+
+**9. MCP from an external agent (Claude Code shown; any MCP client works).**
+1. A site admin enables the tools once: *Atlassian Administration → your site → Connected apps → Agent Delivery Loop (Next) → Details → Tools → Enable tools*.
+2. Add the server and sign in:
+   ```bash
+   claude mcp add --transport http adl-next https://mcp.atlassian.com/forge/b0634558-d5ca-4796-baff-1626e0caea74
+   ```
+   Then run `/mcp` in Claude Code, choose `adl-next` and sign in with your Atlassian account. If the sign-in page says *failed to retrieve client*, add the server with a pre-registered OAuth client instead (`--client-id <id> --callback-port <port>`).
+3. Ask, in order: *"Use adl-next to list delegation candidates in <PROJECT KEY>"*, *"…get the agent brief for <KEY>"*, then *"…report this run on <KEY>:"* with a *Report back* section. The run shows in Jira as *Reported by the agent itself through Rovo or MCP*; tool names carry an environment suffix such as `_development`.
+
+Steps 4 and 8–9 need a second account with Edit permission to see the review: the person a run is recorded as can't approve it.
 
 ## How it works
 

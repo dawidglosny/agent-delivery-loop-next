@@ -27,7 +27,7 @@ Today "agent" is a single option. Real teams split work by risk and specialty, w
 
 ## Later: orchestrator integrations, calibration and scale
 
-- **Pull-based MCP / Rovo tools.** Fetch the next ready item for a lane, pull its brief and report the run result, without giving agents repository credentials or merge rights through Jira.
+- **Pull-based MCP / Rovo tools.** Fetch the next ready item for a lane, pull its brief and report the run result, without giving agents repository credentials or merge rights through Jira. *Status: pulling the brief (`get-agent-brief`) and reporting the run (`report-agent-run`) are done; fetching the next ready item for a lane is next.*
 - **AI-Fit calibration.** Compare readiness scores at decision time (already stored as `nextAdlAiFitAtStart`) with outcomes, to tune thresholds and catch false positives.
 - **Team analytics and opt-in drafting.** Cost, rework and first-time-right by lane, model tier and AI-Fit band; optional, admin-gated AI drafting of acceptance criteria and briefs.
 - **Lane-vs-task fit.** A structured check that a task fits its lane (for example, a tests lane whose task changes production code), from lane kinds and detected paths, instead of free-text heuristics. *Status: done, first version (9722285). Lanes have a kind (any, tests, docs or UI and its tests; lanes v3). AI-Fit stores up to 5 file paths named in the work item with their class, and Task Poker, the decision, the brief and the board warn when one is outside the lane's kind ("May not fit the Tests lane: … names services/export/worker.ts"). A run's files are checked the same way. A warning only: routing, the lane guard and the hand-off gate are unchanged, and "unknown" is never shown as fitting.*
@@ -35,7 +35,7 @@ Today "agent" is a single option. Real teams split work by risk and specialty, w
 
 ### What we learned in Next and Then
 
-- **Rovo is untested live.** The Rovo agent actions and MCP tools build and pass unit tests, but the test site has no Rovo. A live check comes before any pull-based tools build on them.
+- **Rovo and MCP work live (20 Dec 2026).** On a Rovo-enabled developer site, the Rovo agent answered all its actions in chat, and Claude Code, connected to the `rovo:mcp` server, listed candidates, read a readiness breakdown and fetched the brief of a decided item, then followed the lane's *plan first* rule. The first pull-based write followed: `report-agent-run` lets the agent record its run through Rovo or MCP, stored as its own unverified claim and tested live from both.
 - **Calibration and analytics need delivered work.** Lane evidence ranks lanes only with at least 5 deliveries each, and the test project has five landed so far (KAN-13 to KAN-17): one or two per lane, and every lane now has at least one. That is still far from 5 per lane. AI-Fit calibration and team analytics wait for real delivered items, not more code.
 - **delegate-skills bridge: step 1 done.** A person can paste a delegate-relay `result.json` into the run form (30e113b, 298d299). Mapping lanes to delegate implementers, and any automatic relay, is deferred.
 - **Rate-limit marks** are small Forge storage keys with a hashed account ID. They now expire after one hour (Forge KVS TTL), so they do not grow without bound.
@@ -45,7 +45,7 @@ Today "agent" is a single option. Real teams split work by risk and specialty, w
 - **The first Docs-lane delivery: KAN-15.** It recorded the first full loop in this roadmap (1cbf03b).
 - **Two false signals fixed: KAN-16.** A bare word in a risk dictionary flagged a board item as risky, and file paths named under "Out of scope" counted as files the item changes. Both are fixed (8d44d98). Saved settings keep every dictionary, so a saved list that equals the old default now reads as the new default. The fix works on sites that already saved settings.
 - **The first Tests-lane delivery: KAN-17.** It pins how AI-Fit matches dictionary terms with direct tests (6887460). It also found that a term made only of punctuation ("???") is not matched right after a word.
-- **Review sign-off is untested live.** All five Landed items are tagged *Not reviewed*. The test site has one person, and the app does not let the person who recorded a run review it. Testing the sign-off needs a second account on the test site.
+- **Review sign-off works live (20 Dec 2026).** With a second account, a run recorded by one person was approved by the other with a note, the item went to Done and showed as Landed on the Agent work tab. The person who recorded a run still cannot review it.
 
 ## Principles we keep
 
