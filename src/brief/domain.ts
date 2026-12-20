@@ -118,7 +118,11 @@ export function descriptionText(x: AdfExtract | null): string {
       case 'taskItem':
         return `- [ ] ${md}`;
       case 'code':
-        return `    ${l.text}`;
+        // Every line of the block is indented, blank ones too, so the block stays one piece.
+        return l.text
+          .split('\n')
+          .map((c) => `    ${c}`)
+          .join('\n');
       default:
         return md;
     }

@@ -158,12 +158,30 @@ describe('English plurals (KAN-19)', () => {
     expect(takesPlural('web 2')).toBe(false);
   });
 
-  it('covers every default term as listed in the KAN-19 PR', () => {
+  it('covers every default term as listed in the KAN-19 PR, plus the Polish forms of QA L19', () => {
     const excluded = Object.values(DEFAULT_DICTIONARIES)
       .flat()
       .filter((t) => !takesPlural(normalize(t)));
+    const polishForms = [
+      'bezpieczeństwa',
+      'bezpieczeństwem',
+      'bezpieczeństwie',
+      'bezpieczeństwu',
+      'fakturą',
+      'fakturę',
+      'infrastrukturą',
+      'infrastrukturę',
+      'migracją',
+      'migrację',
+      'płatności',
+      'płatnościach',
+      'płatnościami',
+      'płatnościom',
+      'płatnością',
+      'uprawnień',
+    ];
     expect([...new Set(excluded)].sort()).toEqual(
-      ['???', 'ac', 'bezpieczeństwo', 'hasło', 'płatność', 'ui', 'ux'].sort(),
+      ['???', 'ac', 'bezpieczeństwo', 'hasło', 'płatność', 'ui', 'ux', ...polishForms].sort(),
     );
   });
 });

@@ -13,6 +13,7 @@ import {
   COLUMNS,
   doneDate,
   handedOffIds,
+  openBlockers,
   inLandedWindow,
   REMOVED_LANE,
   NO_LANE,
@@ -251,6 +252,55 @@ describe('stateOf: columns and precedence', () => {
     expect(c.tags.some((t) => t.label === 'Risky')).toBe(true);
     expect(card({ summary: 'x'.repeat(80) }).summary).toHaveLength(80);
     expect(card({ summary: 'x'.repeat(120) }).summary).toHaveLength(SUMMARY_MAX);
+  });
+});
+
+describe('stateOf: blocked work and rework on Landed (QA M6, L18)', () => {
+  const blockedBy = (...keys: string[]) =>
+    ({ score: 72, band: 'hybrid', bandCapped: false, criteria: [], isEmpty: false, gaps: [{ id: 'C4.1', missing: 10, params: { keys } }] }) as unknown as StoredResult;
+
+  it('reads open blockers from the C4.1 gap, and nothing from a missing or odd score', () => {
+    expect(openBlockers(blockedBy('KAN-28', 'KAN-29'))).toEqual(['KAN-28', 'KAN-29']);
+    expect(openBlockers(null)).toEqual([]);
+    expect(openBlockers({ gaps: [] } as unknown as StoredResult)).toEqual([]);
+    expect(openBlockers({} as StoredResult)).toEqual([]);
+    expect(openBlockers({ gaps: [{ id: 'C4.1', params: { keys: 'KAN-28' } }] } as unknown as StoredResult)).toEqual([]);
+    expect(openBlockers({ gaps: [{ id: 'C4.1', params: { keys: ['KAN-28', 3, ''] } }] } as unknown as StoredResult)).toEqual(['KAN-28']);
+  });
+
+  it('a decided item blocked by open work waits in Needs attention, with the blockers named', () => {
+    expect(card({ readiness: blockedBy('KAN-28') })).toMatchObject({
+      column: 'attention',
+      reason: 'Blocked by KAN-28 (open): finish the blocking work before handing off.',
+      blockedBy: ['KAN-28'],
+    });
+    expect(card({ readiness: blockedBy('KAN-28', 'KAN-29', 'KAN-30') }).reason).toBe(
+      'Blocked by KAN-28, KAN-29 and KAN-30 (open): finish the blocking work before handing off.',
+    );
+  });
+
+  it('a blocked item is not counted as handed off, so Work items does not call it In delivery', () => {
+    const blocked = input({ id: '1', readiness: blockedBy('KAN-28') });
+    const dispatched = input({ id: '2', readiness: blockedBy('KAN-28'), dispatch: toDispatch({ at: D1, decidedAt: D1, by: 'acc', via: 'marked' }) });
+    expect([...handedOffIds([blocked], LANES, NOW)]).toEqual([]);
+    // Already handed off: the board keeps tracking it where it is.
+    expect(stateOf(dispatched, LANES, NOW)).toMatchObject({ column: 'dispatched' });
+    expect([...handedOffIds([dispatched], LANES, NOW)]).toEqual(['2']);
+  });
+
+  it('a run, a review or Done outranks a blocker', () => {
+    expect(card({ readiness: blockedBy('KAN-28'), runs: runs(run('r1')) }).column).toBe('review');
+    expect(card({ readiness: blockedBy('KAN-28'), done: true, outcome: outcome() }).column).toBe('landed');
+  });
+
+  it('Landed says how many times the work was reopened for this decision', () => {
+    expect(card({ done: true, outcome: outcome({ reworkCount: 1 }) }).reason).toBe(
+      'Done on 2026-12-15, no run recorded. Reopened after Done 1 time before this.',
+    );
+    expect(card({ done: true, runs: runs(run('r1')), outcome: outcome({ reworkCount: 2 }) }).reason).toBe(
+      'Done on 2026-12-15 without review. Reopened after Done 2 times before this.',
+    );
+    expect(card({ done: true, outcome: outcome() }).reason).toBe('Done on 2026-12-15, no run recorded.');
   });
 });
 

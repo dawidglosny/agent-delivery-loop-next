@@ -55,6 +55,8 @@ export type Card = {
   reason: string;
   tags: Tag[];
   lane: string;
+  /** Open blockers that keep a decided, not yet handed-off item out of "To hand off" (QA M6). */
+  blockedBy?: string[];
 };
 
 /** Why an item has no card: not agent work, being re-decided, or Done outside the Landed window. */
@@ -85,6 +87,19 @@ export const doneDate = (raw: unknown): string | null => {
   return o ? o.lastDoneAt || o.firstDoneAt || null : null;
 };
 
+/**
+ * Open blockers by key, from the AI-Fit check (C4.1 lists inward "Blocks" links whose other item is not Done).
+ * Empty when there is no score: a missing score is handled by the lane and hand-off checks, not here.
+ */
+export function openBlockers(r: StoredResult | null): string[] {
+  const keys = r?.gaps?.find((g) => g.id === 'C4.1')?.params?.keys;
+  return Array.isArray(keys) ? keys.filter((k): k is string => typeof k === 'string' && k.length > 0) : [];
+}
+
+/** "KAN-28 (open)" or "KAN-28 and KAN-29 (open)". */
+const blockerText = (keys: string[]) =>
+  `${keys.length > 1 ? `${keys.slice(0, -1).join(', ')} and ${keys[keys.length - 1]}` : keys[0]} (open)`;
+
 /** Done within the Landed window, by the outcome's Done date (not `updated`, which every comment bumps). */
 export function inLandedWindow(raw: unknown, now: number): boolean {
   const d = doneDate(raw);
@@ -101,7 +116,8 @@ export function inLandedWindow(raw: unknown, now: number): boolean {
  * 6 Latest run failed, timed out, stalled or needs input → Needs attention.
  * 7 Latest run completed → In review (awaiting, or approved and waiting to land).
  * 8 Dispatched for this decision → Dispatched.
- * 9 Otherwise → Ready for agent.
+ * 9 Blocked by open work items → Needs attention (not handed off yet: see Card.blockedBy).
+ * 10 Otherwise → To hand off.
  */
 export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Skip {
   const d = i.decision;
@@ -155,10 +171,14 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
     const when = doneDate(i.outcome);
     const on = when ? ` on ${day(when)}` : '';
     if (outcome && outcome.decidedAt !== d.decidedAt) return card('landed', `Done${on}, before the current decision (${day(d.decidedAt)}).`);
-    if (!latest) return card('landed', `Done${on}, no run recorded.`);
-    if (review?.kind === 'approved') return card('landed', `Done${on}, approved by review.`);
-    if (review?.kind === 'changes-requested') return card('landed', `Done${on} after changes were requested.`);
-    return card('landed', `Done${on} without review.`);
+    // QA L18: a reopen for this decision is part of how the work landed.
+    const n = outcome?.reworkCount ?? 0;
+    const landed = (why: string) =>
+      card('landed', n > 0 ? `${why} Reopened after Done ${n} ${n === 1 ? 'time' : 'times'} before this.` : why);
+    if (!latest) return landed(`Done${on}, no run recorded.`);
+    if (review?.kind === 'approved') return landed(`Done${on}, approved by review.`);
+    if (review?.kind === 'changes-requested') return landed(`Done${on} after changes were requested.`);
+    return landed(`Done${on} without review.`);
   }
   // 2 A reopen is newer evidence than any approval.
   if (outcome && outcome.decidedAt === d.decidedAt && outcome.state === 'open' && outcome.reworkCount > 0) {
@@ -182,7 +202,15 @@ export function stateOf(i: BoardInput, lanes: LaneRef[], now: number): Card | Sk
   // 8
   const dp = dispatch.dispatch;
   if (dp && dp.decidedAt === d.decidedAt) return card('dispatched', `Handed off on ${day(dp.at)} (${viaText(dp.via)}): waiting for the agent's report.`);
-  // 9
+  // 9 Fail closed on dependencies: the brief cannot be acted on while the blocking work is open.
+  const blockers = openBlockers(i.readiness);
+  if (blockers.length) {
+    return {
+      ...card('attention', `Blocked by ${blockerText(blockers)}: finish the blocking work before handing off.`),
+      blockedBy: blockers,
+    };
+  }
+  // 10
   if (i.inProgress) {
     tags.push({
       label: 'In progress in Jira',
@@ -200,7 +228,8 @@ export function handedOffIds(open: BoardInput[], lanes: LaneRef[], now: number):
   const ids = new Set<string>();
   for (const i of open) {
     const s = stateOf(i, lanes, now);
-    if (typeof s !== 'string' && s.column !== 'ready' && s.column !== 'landed') ids.add(i.id);
+    // A blocked card waits in Needs attention but was never handed off.
+    if (typeof s !== 'string' && s.column !== 'ready' && s.column !== 'landed' && !s.blockedBy) ids.add(i.id);
   }
   return ids;
 }
