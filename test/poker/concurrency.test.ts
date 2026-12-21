@@ -30,7 +30,8 @@ vi.mock('@forge/kvs', () => ({
 vi.mock('../../src/infra/jira', () => ({
   jira: {
     myPermissions: async () => ({ EDIT_ISSUES: true, ADMINISTER_PROJECTS: false, BROWSE_PROJECTS: true }),
-    getIssue: async () => ({ fields: {} }),
+    getIssue: vi.fn(async () => ({ fields: {} })),
+    displayName: async (id: string) => `Name ${id}`,
     getProperty: async () => null,
     setProperty: vi.fn(async () => undefined),
     // TP-FR-62: 'gone' lost Edit permission since voting.
@@ -158,6 +159,47 @@ describe('TP-FR-62: a vote counts only while its voter can edit the work item', 
     const r = await call('reveal', 'fac', { round: 1 });
     expect(r).toMatchObject({ ok: false, error: { code: 'INTERNAL' } });
     expect(stored()).toMatchObject({ state: 'VOTING', rev: 1 });
+  });
+
+  it('reveal stores the assignee as the binding executor and lowers the option to theirs', async () => {
+    kv.map.set('tp:session:1', voting({ participantIds: ['fac', 'gone', 'ann'], rev: 1 }));
+    kv.map.set('tp:vote:s1:1:h-ann', { voterId: 'ann', option: 'agent', modelTier: 'small', tokenBudget: 50_000, iterationLimit: 1, reviewer: 'human', round: 1, updatedAt: at });
+    kv.map.set('tp:vote:s1:1:h-bob', { voterId: 'fac', option: 'hybrid', modelTier: 'small', tokenBudget: 50_000, iterationLimit: 1, reviewer: 'human', round: 1, updatedAt: at });
+    vi.mocked(jira.getIssue).mockResolvedValueOnce({ fields: { assignee: { accountId: 'fac' } } } as never);
+    const r = await call('reveal', 'fac', { round: 1 });
+    expect(r.ok).toBe(true);
+    expect(r.data.session.result.binding).toEqual({ executorId: 'fac', executorOption: 'hybrid', cappedFrom: null });
+    expect(r.data.session.names).toEqual({ fac: 'Name fac', ann: 'Name ann' });
+  });
+
+  it('when Jira cannot say who the assignee is, nothing is revealed', async () => {
+    kv.map.set('tp:session:1', voting({ participantIds: ['fac'], rev: 1 }));
+    kv.map.set('tp:vote:s1:1:h-fac', { voterId: 'fac', option: 'human', round: 1, updatedAt: at });
+    vi.mocked(jira.getIssue).mockRejectedValueOnce(Object.assign(new Error('x'), { status: 500 }));
+    const r = await call('reveal', 'fac', { round: 1 });
+    expect(r).toMatchObject({ ok: false, error: { code: 'INTERNAL' } });
+    expect(stored()).toMatchObject({ state: 'VOTING', rev: 1 });
+  });
+
+  it('a revote of the split segments settles the rest, and a vote cannot change them', async () => {
+    kv.map.set('tp:session:1', voting({ participantIds: ['fac', 'ann'], rev: 1 }));
+    kv.map.set('tp:vote:s1:1:h-fac', { voterId: 'fac', option: 'agent', modelTier: 'small', tokenBudget: 200_000, iterationLimit: 5, reviewer: 'agent', round: 1, updatedAt: at });
+    kv.map.set('tp:vote:s1:1:h-ann', { voterId: 'ann', option: 'agent', modelTier: 'large', tokenBudget: 200_000, iterationLimit: 5, reviewer: 'agent', round: 1, updatedAt: at });
+    expect((await call('reveal', 'fac', { round: 1 })).ok).toBe(true);
+    const r = await call('revote', 'fac', { segments: 'split' });
+    expect(r.ok).toBe(true);
+    expect(r.data.session.focus).toMatchObject({ open: ['modelTier'], settled: { option: 'agent', tokenBudget: 200_000, reviewer: 'agent' } });
+    const v = await call('castVote', 'ann', { round: 2, option: 'human', modelTier: 'medium', tokenBudget: 1_000_000, iterationLimit: 1, reviewer: 'human' });
+    expect(v.ok).toBe(true);
+    expect(v.data.me.myVote).toMatchObject({ option: 'agent', modelTier: 'medium', tokenBudget: 200_000, iterationLimit: 5, reviewer: 'agent' });
+  });
+
+  it('a revote of the split segments with nothing split is refused', async () => {
+    kv.map.set('tp:session:1', voting({ participantIds: ['fac'], rev: 1 }));
+    kv.map.set('tp:vote:s1:1:h-fac', { voterId: 'fac', option: 'human', storyPoints: 3, round: 1, updatedAt: at });
+    expect((await call('reveal', 'fac', { round: 1 })).ok).toBe(true);
+    const r = await call('revote', 'fac', { segments: 'split' });
+    expect(r).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
   });
 
   it('the timer reveal leaves the vote out too', async () => {

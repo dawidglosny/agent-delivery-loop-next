@@ -4,7 +4,8 @@ import { Text, xcss } from '@forge/react';
 import type { SessionView } from '../../../poker/domain/view';
 import { IMPLEMENTER_NAME, isAutonomous, MODE_NAME } from '../../../aifit/engine/lanes';
 import { laneGuard, type GuardReadiness, type LaneRef } from '../../../poker/domain/lanes';
-import { DEFAULT_AGENT_VOTE, DEFAULT_POKER_SETTINGS as SETTINGS, hasHumanEffort, type ModelTier, type Option, type Reviewer, type Vote } from '../../../poker/domain/types';
+import { DEFAULT_AGENT_VOTE, DEFAULT_POKER_SETTINGS as SETTINGS, hasHumanEffort, type Focus, type ModelTier, type Option, type Result, type Reviewer, type SegmentKey, type SegmentValue, type Vote } from '../../../poker/domain/types';
+import { lockedSegments, type Segment } from '../../../poker/domain/segments';
 
 export type Params = {
   option: Option | null;
@@ -154,3 +155,58 @@ export type ViewProps = {
   cancel: ReactNode;
   records: Records;
 };
+
+// ---------- results by segment (redesign)
+
+export const SEGMENT_LABEL: Record<SegmentKey, string> = {
+  option: 'Who builds',
+  lane: 'Lane',
+  modelTier: 'Model tier',
+  tokenBudget: 'Token budget',
+  iterationLimit: 'Iteration limit',
+  reviewer: 'Reviewer',
+  storyPoints: 'Human effort',
+};
+
+/** How a segment's proposal is found, under its name. */
+export const segmentRule = (x: Pick<Segment, 'key' | 'kind'>) =>
+  x.key === 'storyPoints' ? 'Median, rounded up to the deck' : x.kind === 'ordinal' ? 'Ordinal · median' : 'Categorical · plurality';
+
+/** A segment value as the table shows it: short, in the voter's words. */
+export const valueLabel = (key: SegmentKey, v: SegmentValue | null | undefined, lanes: LaneRef[] = []): string => {
+  if (v === null || v === undefined) return '—';
+  if (key === 'option') return OPTION_LABEL[v as Option] ?? String(v);
+  if (key === 'lane') return lanes.find((l) => l.key === v)?.name ?? String(v);
+  if (key === 'modelTier') return TIER_SHORT[v as ModelTier] ?? String(v);
+  if (key === 'tokenBudget') return `≤${formatTokens(v as number)}`;
+  if (key === 'reviewer') return v === 'agent' ? 'Agent' : 'Person';
+  if (key === 'storyPoints') return `${v} SP`;
+  return String(v);
+};
+
+/** Settled segments of a focused round, put into a draft vote. */
+export const withFocus = (p: Params, focus: Focus | null | undefined): Params => {
+  if (!focus) return p;
+  const locked = lockedSegments(focus);
+  const s = focus.settled;
+  const next: Params = { ...p };
+  if (locked.has('option')) next.option = s.option as Option;
+  if (locked.has('lane')) next.lane = s.lane as string;
+  if (locked.has('modelTier')) next.modelTier = s.modelTier as ModelTier;
+  if (locked.has('tokenBudget')) next.tokenBudget = s.tokenBudget as number;
+  if (locked.has('iterationLimit')) next.iterationLimit = s.iterationLimit as number;
+  if (locked.has('reviewer')) next.reviewer = s.reviewer as Reviewer;
+  if (locked.has('storyPoints')) next.storyPoints = s.storyPoints as number;
+  return next;
+};
+
+/** The revealed suggestion as a decision form, with the agent defaults where it has none. */
+export const paramsFromSuggestion = (sug: Result['suggested']): Params => ({
+  option: sug.option,
+  modelTier: sug.modelTier ?? DEFAULT_AGENT_VOTE.modelTier,
+  tokenBudget: sug.tokenBudget || DEFAULT_AGENT_VOTE.tokenBudget,
+  iterationLimit: sug.iterationLimit || DEFAULT_AGENT_VOTE.iterationLimit,
+  reviewer: sug.reviewer ?? DEFAULT_AGENT_VOTE.reviewer,
+  storyPoints: sug.storyPoints ?? null,
+  lane: sug.lane ?? null,
+});

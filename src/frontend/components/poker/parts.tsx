@@ -1,6 +1,6 @@
 // Task Poker UI: participant list and the AI-Fit readiness line.
 import React from 'react';
-import { Inline, Lozenge, Text, User } from '@forge/react';
+import { Box, Inline, Lozenge, Text, User, xcss } from '@forge/react';
 import { domainList } from '../../../aifit/copy';
 import type { SessionView } from '../../../poker/domain/view';
 
@@ -34,3 +34,38 @@ export const ReadinessLine = ({ r, note }: { r: SessionView['readiness']; note: 
     </Text>
   );
 
+
+const STEPS = ['Vote', 'Resolve', 'Hand off', 'Review'] as const;
+const stepOf = (state: NonNullable<SessionView['session']>['state']) => (state === 'VOTING' ? 0 : state === 'REVEALED' ? 1 : 2);
+const STATE_WORD = { VOTING: 'Voting', REVEALED: 'Revealed', DECIDED: 'Decided' } as const;
+const headerBox = xcss({ paddingBlockEnd: 'space.050' });
+
+/** Where the session is (Vote › Resolve › Hand off › Review), the round, and who has voted. */
+export const StepHeader = ({ s }: { s: NonNullable<SessionView['session']> }) => {
+  const at = stepOf(s.state);
+  const binding = s.result?.binding;
+  const bindingVoted = binding && s.votes?.some((v) => v.voterId === binding.executorId) ? 1 : 0;
+  return (
+    <Box xcss={headerBox}>
+      <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap>
+        <Inline space="space.075" alignBlock="center" shouldWrap>
+          {STEPS.flatMap((step, i) => [
+            ...(i > 0 ? [<Text key={`${step}-sep`} as="span" color="color.text.subtlest">›</Text>] : []),
+            // As spans: Jira gives every paragraph after the first a top margin, which tilts the row.
+            <Text key={step} as="span" weight={i === at ? 'bold' : 'regular'} color={i < at ? 'color.text.success' : i === at ? 'color.text.brand' : 'color.text.subtle'}>
+              {i < at ? `✓ ${step}` : step}
+            </Text>,
+          ])}
+        </Inline>
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          {s.state !== 'VOTING' && (
+            <Text as="span" size="small" color="color.text.subtle">
+              {`${s.votedCount} of ${s.participantCount} voted${binding ? ` · ${bindingVoted} binding` : ''}`}
+            </Text>
+          )}
+          <Lozenge appearance={s.state === 'DECIDED' ? 'success' : 'inprogress'}>{`Round ${s.round} · ${STATE_WORD[s.state]}`}</Lozenge>
+        </Inline>
+      </Inline>
+    </Box>
+  );
+};

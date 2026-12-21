@@ -4,10 +4,9 @@ import React, { useEffect, useState } from 'react';
 import { Button, Heading, Inline, SectionMessage, Spinner, Stack, Text } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { toGuardReadiness } from '../../poker/domain/lanes';
-import { DEFAULT_AGENT_VOTE } from '../../poker/domain/types';
 import type { LaneEvidenceView, PokerEnvelope } from '../../poker/resolvers';
-import { paramsFrom, type Params, type ViewProps } from './poker/shared';
-import { ReadinessLine } from './poker/parts';
+import { paramsFrom, paramsFromSuggestion, withFocus, type Params, type ViewProps } from './poker/shared';
+import { ReadinessLine, StepHeader } from './poker/parts';
 import { usePokerSession } from './poker/usePokerSession';
 import { VotingView } from './poker/VotingView';
 import { ResultsView } from './poker/ResultsView';
@@ -23,23 +22,15 @@ export const PokerSession = () => {
 
   // Keep the local vote in sync with the server copy when the round changes.
   useEffect(() => {
-    setDraft(paramsFrom(view?.me.myVote));
+    // In a revote of the split segments, the settled ones are filled in and locked.
+    setDraft(withFocus(paramsFrom(view?.me.myVote), s?.focus));
     setConfirmCancel(false);
   }, [s?.id, s?.round]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Prefill the finalize form from the suggestion once per reveal (TP-FR-25).
   useEffect(() => {
     if (s?.state === 'REVEALED' && s.result) {
-      const sug = s.result.suggested;
-      setFinal({
-        option: sug.option,
-        modelTier: sug.modelTier ?? DEFAULT_AGENT_VOTE.modelTier,
-        tokenBudget: sug.tokenBudget || DEFAULT_AGENT_VOTE.tokenBudget,
-        iterationLimit: sug.iterationLimit || DEFAULT_AGENT_VOTE.iterationLimit,
-        reviewer: sug.reviewer ?? DEFAULT_AGENT_VOTE.reviewer,
-        storyPoints: sug.storyPoints ?? null,
-        lane: sug.lane ?? null,
-      });
+      setFinal(paramsFromSuggestion(s.result.suggested));
       setNote('');
     }
   }, [s?.state, s?.round]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -141,7 +132,8 @@ export const PokerSession = () => {
     call,
     header: (
       <Stack space="space.100">
-        <Heading size="small">{s.state === 'DECIDED' ? 'Decided: hand off, run and review' : 'Delegate this work to a human, an agent or both?'}</Heading>
+        <StepHeader s={s} />
+        {s.state === 'VOTING' && <Heading size="small">Delegate this work to a human, an agent or both?</Heading>}
         <ReadinessLine r={v.readiness} note={v.readinessNote} />
       </Stack>
     ),

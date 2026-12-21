@@ -2,7 +2,7 @@ import type { PathHint } from '../../aifit/engine/paths';
 import type { RiskDomain } from '../../aifit/engine/types';
 import { laneStatus, toGuardReadiness, type LaneRef, type LaneState } from './lanes';
 import { missingScoreNote, type MissingScore } from './missing-score';
-import type { Decision, HistoryItem, Result, Role, Session, SessionState, Vote } from './types';
+import type { Decision, Focus, HistoryItem, Result, Role, Session, SessionState, Vote } from './types';
 
 export type ReadinessSummary = {
   score: number;
@@ -43,6 +43,10 @@ export type SessionView = {
     /** The decision's lane read against current settings and readiness (see laneStatus). */
     laneState: LaneState | null;
     history: HistoryItem[];
+    /** A revote of only some segments: which are open and what the others are settled on. */
+    focus: Focus | null;
+    /** Display names of the voters, for the results tabs. Only once votes are revealed; display only. */
+    names?: Record<string, string>;
   };
 };
 
@@ -64,6 +68,8 @@ export function toSessionView(p: {
   /** A background poll: leave the note out when there is no score, so no work item read is needed. */
   skipNote?: boolean;
   lanes?: LaneRef[];
+  /** Voters' display names (revealed views only). */
+  names?: Record<string, string>;
   now: string;
 }): SessionView {
   const { session: s, votes, accountId } = p;
@@ -90,6 +96,8 @@ export function toSessionView(p: {
       decision: s.decision,
       laneState: s.decision ? laneStatus(s.decision, lanes, toGuardReadiness(p.readiness)) : null,
       history: s.history,
+      focus: s.focus ?? null,
+      ...(revealed && p.names ? { names: p.names } : {}),
     },
   };
 }

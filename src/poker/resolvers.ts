@@ -20,6 +20,7 @@ import {
   type Action,
 } from './domain/session';
 import { DECISION_PROPERTY_KEY, toProperty } from './domain/property';
+import { applyFocus, focusFor, segmentsOf } from './domain/segments';
 import { toGuardReadiness, toLaneRef, type LaneRef } from './domain/lanes';
 import type { LaneContext } from './domain/validation';
 import type { Readiness } from '../shared/readiness';
@@ -84,6 +85,40 @@ async function votersWithoutEdit(issueKey: string, votes: Vote[]): Promise<strin
   }
 }
 
+/**
+ * The executor: the work item's assignee, whose vote is binding (it can only lower autonomy).
+ * Undefined when Jira cannot answer: the caller then does not reveal (fail closed).
+ */
+async function executorOf(issueId: string): Promise<string | null | undefined> {
+  try {
+    const r = await jira.getIssue<{ fields?: { assignee?: { accountId?: string } | null } }>('app', issueId, ['assignee'], []);
+    return r?.fields?.assignee?.accountId ?? null;
+  } catch (e) {
+    log({ fn: 'executorOf', code: 'CHECK_FAILED', status: (e as { status?: number }).status });
+    return undefined;
+  }
+}
+
+/** Display names for the results tabs, cached for 10 minutes per instance. Never logged. */
+const nameCache = new Map<string, { at: number; name: string | null }>();
+async function namesOf(ids: string[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  await Promise.all(
+    [...new Set(ids)].map(async (id) => {
+      const hit = nameCache.get(id);
+      let name = hit && Date.now() - hit.at < 600_000 ? hit.name : undefined;
+      if (name === undefined) {
+        name = await Promise.resolve()
+          .then(() => jira.displayName(id))
+          .catch(() => null);
+        nameCache.set(id, { at: Date.now(), name });
+      }
+      if (name) out[id] = name;
+    }),
+  );
+  return out;
+}
+
 const CHECK_FAILED = () => fail('INTERNAL', "Couldn't check who can still edit this work item. Nothing was revealed: try again.");
 
 type Loaded = {
@@ -127,7 +162,8 @@ async function load(ctx: Ctx, fresh: boolean): Promise<Loaded | PokerEnvelope<ne
   if (session && timerExpired(session, now)) {
     // The timer reveals only once the voters' permissions are known; until then it waits.
     const left = votes.length ? await votersWithoutEdit(ctx.extension?.issue?.key ?? '', votes) : [];
-    const timed = left ? applyTimer(session, votes, SETTINGS, now, laneCtx({ lanes, stored }), left) : session;
+    const executor = votes.length ? await executorOf(id) : null;
+    const timed = left && executor !== undefined ? applyTimer(session, votes, SETTINGS, now, laneCtx({ lanes, stored }), left, executor) : session;
     if (timed !== session) {
       // Only when nobody changed the session since this read; otherwise show what is stored now.
       const saved = await store.replaceSession(timed, store.revOf(session));
@@ -205,11 +241,13 @@ async function view(l: Loaded, session: Session | null, votes?: Vote[], backgrou
     canEdit: l.role !== 'viewer',
     canAdmin: l.role === 'admin',
   });
+  const names = session && session.state !== 'VOTING' && v.length ? await namesOf(v.map((x) => x.voterId)) : undefined;
   return {
     ok: true,
     data: toSessionView({
       session,
       votes: v,
+      ...(names ? { names } : {}),
       accountId: l.accountId,
       role,
       issueKey: l.issueKey,
@@ -309,7 +347,8 @@ export function registerPokerResolvers(resolver: Resolver) {
     const s = l.session!;
     const check = checkVote(s, typeof p.round === 'number' ? p.round : -1, l.now);
     if (!check.ok) return fail(check.error.code, check.error.message);
-    const params = validateParams(p, SETTINGS, laneCtx(l));
+    // In a revote of the split segments, the settled ones keep the agreed value (TP redesign).
+    const params = validateParams(applyFocus(p, s.focus), SETTINGS, laneCtx(l));
     if (!params.ok) return fail(params.error.code, params.error.message, params.error.field);
     // The vote counts only while the round is still open: a reveal or a new round since this read wins.
     let current = await store.getSession(l.issueId);
@@ -336,16 +375,25 @@ export function registerPokerResolvers(resolver: Resolver) {
     if (l.session!.state === 'REVEALED') return view(l, l.session, l.votes); // idempotent (TP-FR-20)
     const left = l.votes.length ? await votersWithoutEdit(l.issueKey, l.votes) : [];
     if (!left) return CHECK_FAILED();
-    const r = reveal(l.session!, l.votes, SETTINGS, l.now, laneCtx(l), left);
+    const executor = await executorOf(l.issueId);
+    if (executor === undefined) return CHECK_FAILED();
+    const r = reveal(l.session!, l.votes, SETTINGS, l.now, laneCtx(l), left, executor);
     if (!r.ok) return fail(r.error.code, r.error.message);
     if (!(await save(l, r.value))) return CHANGED();
     return view(l, r.value, currentVotes(r.value, l.votes.map((v) => ({ ...v, round: r.value.round }))));
   });
 
-  const newRound = (action: 'resetRound' | 'revote'): Handler => async (l) => {
+  const newRound = (action: 'resetRound' | 'revote'): Handler => async (l, p) => {
     const denied = guard(l, action);
     if (denied) return denied;
-    const s = nextRound(l.session!, l.now);
+    // "Revote the split segments": the server reads which ones from the revealed votes, not the client.
+    let focus = null;
+    if (action === 'revote' && p.segments === 'split') {
+      const r = l.session!.result;
+      focus = r ? focusFor(segmentsOf(l.votes, r, SETTINGS, l.lanes.length > 0), l.session!.round) : null;
+      if (!focus) return fail('VALIDATION', 'No segment is split any more. Revote everything or accept the proposal.');
+    }
+    const s = nextRound(l.session!, l.now, focus);
     if (!(await save(l, s))) return CHANGED();
     await store.deleteVotes(s.id, l.session!.round).catch(() => undefined); // old votes are ignored anyway
     return view(l, s, []);

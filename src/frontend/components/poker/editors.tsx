@@ -3,7 +3,7 @@ import React from 'react';
 import { Box, Button, ButtonGroup, Icon, Inline, Label, Pressable, RadioGroup, Select, Stack, Text, Tooltip, xcss } from '@forge/react';
 import { laneRiskWarning, type GuardReadiness, type LaneRef } from '../../../poker/domain/lanes';
 import { laneFit, type FitReadiness, type LaneFit } from '../../../poker/domain/fit';
-import { DEFAULT_POKER_SETTINGS as SETTINGS, hasHumanEffort, type Option, type Reviewer } from '../../../poker/domain/types';
+import { DEFAULT_POKER_SETTINGS as SETTINGS, hasHumanEffort, type Option, type Reviewer, type SegmentKey } from '../../../poker/domain/types';
 import { type Params, OPTIONS, TIER_SHORT, TIER_HINT, budgetOptions, iterationOptions, reviewerOptions, hint, pill, pillSelected, fieldBox, blockerOf, laneLabel, type Records } from './shared';
 
 export const LanePicker = ({
@@ -145,6 +145,7 @@ export const ParamsEditor = ({
   blockedNote,
   records,
   fit,
+  locked,
 }: {
   p: Params;
   onChange: (p: Params) => void;
@@ -155,15 +156,18 @@ export const ParamsEditor = ({
   records?: Records;
   /** Shown under a blocker, e.g. that an earlier vote stays when this draft is not sent. */
   blockedNote?: string;
+  /** Segments settled in a revote of the split ones: shown, not editable. */
+  locked?: ReadonlySet<SegmentKey>;
 }) => {
+  const off = (k: SegmentKey) => disabled || !!locked?.has(k);
   if (p.option === 'human') {
-    return <EstimatePicker value={p.storyPoints} onChange={(n) => onChange({ ...p, storyPoints: n })} disabled={disabled} />;
+    return <EstimatePicker value={p.storyPoints} onChange={(n) => onChange({ ...p, storyPoints: n })} disabled={off('storyPoints')} />;
   }
   if (p.option !== 'agent' && p.option !== 'hybrid') return null;
   const blocker = blockerOf(p, lanes, readiness);
   return (
     <Stack space="space.150">
-      <LanePicker p={p} lanes={lanes} onChange={onChange} disabled={disabled} records={records} readiness={readiness} fit={fit} />
+      <LanePicker p={p} lanes={lanes} onChange={onChange} disabled={off('lane')} records={records} readiness={readiness} fit={fit} />
       <Inline space="space.200" shouldWrap alignBlock="start">
         <Box xcss={fieldBox}>
           <Stack space="space.050">
@@ -176,7 +180,7 @@ export const ParamsEditor = ({
                   <Button
                     isSelected={p.modelTier === t}
                     iconBefore={p.modelTier === t ? 'check' : undefined}
-                    isDisabled={disabled}
+                    isDisabled={off('modelTier')}
                     onClick={() => onChange({ ...p, modelTier: t })}
                   >
                     {TIER_SHORT[t]}
@@ -193,7 +197,7 @@ export const ParamsEditor = ({
             <Select
               inputId="tp-budget"
               spacing="compact"
-              isDisabled={disabled}
+              isDisabled={off('tokenBudget')}
               options={budgetOptions}
               value={budgetOptions.find((o) => o.value === p.tokenBudget)}
               onChange={(o: { value: number }) => onChange({ ...p, tokenBudget: o.value })}
@@ -207,7 +211,7 @@ export const ParamsEditor = ({
             <Select
               inputId="tp-iterations"
               spacing="compact"
-              isDisabled={disabled}
+              isDisabled={off('iterationLimit')}
               options={iterationOptions}
               value={iterationOptions.find((o) => o.value === p.iterationLimit)}
               onChange={(o: { value: number }) => onChange({ ...p, iterationLimit: o.value })}
@@ -223,7 +227,7 @@ export const ParamsEditor = ({
         <RadioGroup
           aria-labelledby="tp-reviewer-label"
           name="tp-reviewer"
-          isDisabled={disabled}
+          isDisabled={off('reviewer')}
           options={reviewerOptions}
           value={p.reviewer}
           onChange={(e) => onChange({ ...p, reviewer: (e.target.value as Reviewer) ?? 'human' })}
@@ -240,7 +244,7 @@ export const ParamsEditor = ({
           help={p.option === 'hybrid' ? 'Finishing the draft and reviewing the PR.' : "Reviewing the agent's PR."}
           value={p.storyPoints}
           onChange={(n) => onChange({ ...p, storyPoints: n })}
-          disabled={disabled}
+          disabled={off('storyPoints')}
         />
       )}
       {blocker && (

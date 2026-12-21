@@ -5,6 +5,7 @@ import {
   fail,
   ok,
   type Decision,
+  type Focus,
   type HistoryItem,
   type Outcome,
   type PokerSettings,
@@ -140,12 +141,13 @@ export function reveal(
   now: string,
   ctx?: LaneContext,
   notCounted: readonly string[] = [],
+  executorId: string | null = null,
 ): Outcome<Session> {
   if (s.state === 'REVEALED') return ok(s);
   const left = votes.filter((v) => notCounted.includes(v.voterId)).map((v) => v.voterId);
   const counted = votes.filter((v) => !notCounted.includes(v.voterId));
   if (counted.length === 0) return fail('NO_VOTES', left.length ? NO_EDITORS_MESSAGE : 'Wait for at least one vote.');
-  const aggregated = aggregate(counted, settings, ctx?.lanes ?? [], ctx?.readiness ?? null);
+  const aggregated = aggregate(counted, settings, ctx?.lanes ?? [], ctx?.readiness ?? null, executorId);
   const result = left.length ? { ...aggregated, notCounted: [...new Set(left)] } : aggregated;
   return ok({ ...s, state: 'REVEALED', result, revealedAt: now, timerEndsAt: null, updatedAt: now });
 }
@@ -161,18 +163,23 @@ export function applyTimer(
   now: string,
   ctx?: LaneContext,
   notCounted: readonly string[] = [],
+  executorId: string | null = null,
 ): Session {
   if (!timerExpired(s, now)) return s;
   if (votes.every((v) => notCounted.includes(v.voterId))) return { ...s, timerEndsAt: null, updatedAt: now };
-  const r = reveal(s, votes, settings, now, ctx, notCounted);
+  const r = reveal(s, votes, settings, now, ctx, notCounted, executorId);
   return r.ok ? r.value : s;
 }
 
-/** Reset in VOTING or revote from REVEALED: new round, votes no longer counted (TP-FR-05/06). */
-export function nextRound(s: Session, now: string): Session {
+/**
+ * Reset in VOTING or revote from REVEALED: new round, votes no longer counted (TP-FR-05/06).
+ * `focus` revotes only the split segments; a reset keeps the round's focus, a full revote drops it.
+ */
+export function nextRound(s: Session, now: string, focus: Focus | null = null): Session {
   const history =
     s.state === 'REVEALED' ? pushHistory(s.history, { round: s.round, result: s.result, decision: null, at: now }) : s.history;
-  return { ...s, state: 'VOTING', round: s.round + 1, result: null, revealedAt: null, timerEndsAt: null, history, updatedAt: now };
+  const nextFocus = s.state === 'VOTING' ? (s.focus ?? null) : focus;
+  return { ...s, state: 'VOTING', round: s.round + 1, result: null, revealedAt: null, timerEndsAt: null, history, focus: nextFocus, updatedAt: now };
 }
 
 export function startTimer(s: Session, seconds: number, now: string): Outcome<Session> {
@@ -213,7 +220,7 @@ export const markDecided = (s: Session, decision: Decision, now: string): Sessio
 /** TP-FR-07: back to VOTING; the previous decision goes to history but stays on the session until replaced. */
 export function reopen(s: Session, now: string): Session {
   const history = pushHistory(s.history, { round: s.round, result: s.result, decision: s.decision, at: now });
-  return { ...s, state: 'VOTING', round: s.round + 1, result: null, revealedAt: null, timerEndsAt: null, history, updatedAt: now };
+  return { ...s, state: 'VOTING', round: s.round + 1, result: null, revealedAt: null, timerEndsAt: null, history, focus: null, updatedAt: now };
 }
 
 /**

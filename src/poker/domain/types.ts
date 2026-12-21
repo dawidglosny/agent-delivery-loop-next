@@ -52,6 +52,34 @@ export type Result = {
    * work item (TP-FR-62). Missing on results saved before the check, which read as none left out.
    */
   notCounted?: string[];
+  /**
+   * The executor's binding vote (the assignee at reveal): it can only lower autonomy. Missing on
+   * results saved before binding votes, which read as no executor.
+   */
+  binding?: Binding;
+};
+
+/** The executor's binding vote and whether it lowered the plurality's option. */
+export type Binding = {
+  executorId: string;
+  /** Null when the executor did not vote: then nothing is capped. */
+  executorOption: Option | null;
+  /** The plurality's option when the executor's vote lowered it; null otherwise. */
+  cappedFrom: Option | null;
+};
+
+/** One part of a vote that is agreed or split on its own (the results table's rows). */
+export type SegmentKey = 'option' | 'lane' | 'modelTier' | 'tokenBudget' | 'iterationLimit' | 'reviewer' | 'storyPoints';
+export type SegmentValue = string | number;
+
+/**
+ * A revote of only the split segments: the settled segments keep the proposal's value for
+ * everyone, the open ones are voted again.
+ */
+export type Focus = {
+  fromRound: number;
+  open: SegmentKey[];
+  settled: Partial<Record<SegmentKey, SegmentValue>>;
 };
 
 export type Decision = {
@@ -95,6 +123,8 @@ export type Session = {
    * read, so two calls never overwrite each other's change. Missing on older sessions (= 0).
    */
   rev?: number;
+  /** This round revotes only some segments. Missing on older sessions and on full rounds. */
+  focus?: Focus | null;
 };
 
 export type PokerSettings = {

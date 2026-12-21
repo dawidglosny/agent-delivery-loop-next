@@ -1,6 +1,6 @@
 import { isAutonomous } from '../../aifit/engine/lanes';
 import { laneGuard, type GuardReadiness, type LaneRef } from './lanes';
-import { hasHumanEffort, type ConsensusLabel, type ModelTier, type Option, type PokerSettings, type Result, type Reviewer, type Vote } from './types';
+import { hasHumanEffort, type Binding, type ConsensusLabel, type ModelTier, type Option, type PokerSettings, type Result, type Reviewer, type Vote } from './types';
 
 const OPTIONS: Option[] = ['human', 'agent', 'hybrid'];
 const TIER_RANK: Record<ModelTier, number> = { small: 0, medium: 1, large: 2 };
@@ -71,8 +71,31 @@ export function suggestLane(
   return ranked.find((l) => !isAutonomous(l))?.key ?? null;
 }
 
-/** TP-FR-21..23, plus the reviewer (IA-FR-02: most frequent, a tie goes to human) and the lane. */
-export function aggregate(votes: Vote[], s: PokerSettings, lanes: LaneRef[] = [], readiness: GuardReadiness = null): Result {
+/** How much an option hands to an agent: the executor's vote can only move down this scale. */
+export const AUTONOMY: Record<Option, number> = { human: 0, hybrid: 1, agent: 2 };
+
+/**
+ * The executor's binding vote: when they voted for less autonomy than the plurality, their
+ * option is proposed instead. A tie stays a tie (the facilitator picks).
+ */
+export function bindingOf(winner: Option | null, votes: Vote[], executorId: string | null | undefined): Binding | undefined {
+  if (!executorId) return undefined;
+  const executorOption = votes.find((v) => v.voterId === executorId)?.option ?? null;
+  const capped = !!winner && !!executorOption && AUTONOMY[executorOption] < AUTONOMY[winner];
+  return { executorId, executorOption, cappedFrom: capped ? winner : null };
+}
+
+/**
+ * TP-FR-21..23, plus the reviewer (IA-FR-02: most frequent, a tie goes to human), the lane and
+ * the executor's binding vote (the assignee; it can only lower autonomy).
+ */
+export function aggregate(
+  votes: Vote[],
+  s: PokerSettings,
+  lanes: LaneRef[] = [],
+  readiness: GuardReadiness = null,
+  executorId: string | null = null,
+): Result {
   const distribution: Record<Option, number> = { human: 0, agent: 0, hybrid: 0 };
   for (const v of votes) distribution[v.option]++;
   const totalVotes = votes.length;
@@ -82,6 +105,8 @@ export function aggregate(votes: Vote[], s: PokerSettings, lanes: LaneRef[] = []
   const isTie = leaders.length > 1;
   const winner = leaders.length === 1 ? leaders[0]! : null;
   const consensusPct = winner && totalVotes > 0 ? Math.round((top / totalVotes) * 100) : 0;
+  const binding = bindingOf(winner, votes, executorId);
+  const proposed = binding?.cappedFrom ? binding.executorOption : winner;
 
   const delegated = votes.filter((v) => v.option !== 'human');
   const modelTier = mode(
@@ -100,13 +125,14 @@ export function aggregate(votes: Vote[], s: PokerSettings, lanes: LaneRef[] = []
     consensusPct,
     consensusLabel: totalVotes === 0 ? 'split' : consensusLabel(consensusPct, isTie, s),
     suggested: {
-      option: winner,
+      option: proposed,
       modelTier,
       tokenBudget: delegated.length ? snapUp(median(delegated.map((v) => v.tokenBudget)), s.tokenBudgets) : 0,
       iterationLimit: delegated.length ? snapUp(median(delegated.map((v) => v.iterationLimit)), s.iterationLimits) : 0,
       reviewer,
-      storyPoints: storyPointsOf(votes, s, winner),
-      lane: suggestLane(delegated, winner, reviewer, lanes, readiness),
+      storyPoints: storyPointsOf(votes, s, proposed),
+      lane: suggestLane(delegated, proposed, reviewer, lanes, readiness),
     },
+    ...(binding ? { binding } : {}),
   };
 }

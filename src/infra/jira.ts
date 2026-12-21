@@ -178,6 +178,12 @@ export const jira = {
    * voter can). Asked as the app: a person can only ask Jira about their own permissions. Takes the
    * work item key: this endpoint answers 404 for an id.
    */
+  /** A person's display name as the calling user may see it; null when Jira does not say. */
+  async displayName(accountId: string): Promise<string | null> {
+    const r = await call<{ displayName?: string }>('user', route`/rest/api/3/user?accountId=${accountId}`);
+    return typeof r?.displayName === 'string' && r.displayName ? r.displayName : null;
+  },
+
   async userCanEdit(issueKey: string, accountId: string): Promise<boolean> {
     const r = await call<{ accountId?: string }[]>(
       'app',
