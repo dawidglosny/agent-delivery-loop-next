@@ -21,12 +21,17 @@ export const ReadinessLine = ({ r, note }: { r: SessionView['readiness']; note: 
   r ? (
     <Inline space="space.100" alignBlock="center" shouldWrap>
       <Lozenge appearance={r.band === 'agent' ? 'success' : r.band === 'hybrid' ? 'moved' : 'removed'}>{`AI-Fit ${r.score}/100`}</Lozenge>
-      {r.gapCount > 0 && <Lozenge appearance="removed">{`${r.gapCount} gap${r.gapCount === 1 ? '' : 's'}`}</Lozenge>}
       {r.bandCapped && <Lozenge appearance="removed">Capped by risk</Lozenge>}
-      {r.bandCapped && (r.capDomains?.length ?? 0) > 0 && (
-        <Text size="small" color="color.text.subtle">{`Touches ${domainList(r.capDomains ?? [])}: a person reviews it.`}</Text>
+      {(r.gapCount > 0 || (r.bandCapped && (r.capDomains?.length ?? 0) > 0)) && (
+        <Text as="span" size="small" color="color.text.subtle">
+          {[
+            r.bandCapped && (r.capDomains?.length ?? 0) > 0 ? `Touches ${domainList(r.capDomains ?? [])}: a person reviews it.` : '',
+            r.gapCount > 0 ? `${r.gapCount} gap${r.gapCount === 1 ? '' : 's'} to fix, listed in the AI-Fit panel.` : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        </Text>
       )}
-      {r.gapCount > 0 && <Text as="span" size="small" color="color.text.subtle">The AI-Fit panel lists the gaps and how to fix them.</Text>}
     </Inline>
   ) : (
     <Text size="small" color="color.text.subtle">
@@ -37,14 +42,20 @@ export const ReadinessLine = ({ r, note }: { r: SessionView['readiness']; note: 
 
 const STEPS = ['Vote', 'Resolve', 'Hand off', 'Review'] as const;
 const stepOf = (state: NonNullable<SessionView['session']>['state']) => (state === 'VOTING' ? 0 : state === 'REVEALED' ? 1 : 2);
-const STATE_WORD = { VOTING: 'Voting', REVEALED: 'Revealed', DECIDED: 'Decided' } as const;
 const headerBox = xcss({ paddingBlockEnd: 'space.050' });
 
 /** Where the session is (Vote › Resolve › Hand off › Review), the round, and who has voted. */
 export const StepHeader = ({ s }: { s: NonNullable<SessionView['session']> }) => {
   const at = stepOf(s.state);
   const binding = s.result?.binding;
-  const bindingVoted = binding && s.votes?.some((v) => v.voterId === binding.executorId) ? 1 : 0;
+  const bindingVoted = !!binding && !!s.votes?.some((v) => v.voterId === binding.executorId);
+  // The steps already say where the session is; the side only adds what they can't: who voted, and a revote round.
+  const status = [
+    s.state !== 'VOTING' ? `${s.votedCount} of ${s.participantCount} voted` : '',
+    s.state === 'REVEALED' && binding ? (bindingVoted ? "assignee's vote is binding" : "assignee didn't vote") : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <Box xcss={headerBox}>
       <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap>
@@ -57,14 +68,16 @@ export const StepHeader = ({ s }: { s: NonNullable<SessionView['session']> }) =>
             </Text>,
           ])}
         </Inline>
-        <Inline space="space.100" alignBlock="center" shouldWrap>
-          {s.state !== 'VOTING' && (
-            <Text as="span" size="small" color="color.text.subtle">
-              {`${s.votedCount} of ${s.participantCount} voted${binding ? ` · ${bindingVoted} binding` : ''}`}
-            </Text>
-          )}
-          <Lozenge appearance={s.state === 'DECIDED' ? 'success' : 'inprogress'}>{`Round ${s.round} · ${STATE_WORD[s.state]}`}</Lozenge>
-        </Inline>
+        {(status || s.round > 1) && (
+          <Inline space="space.100" alignBlock="center" shouldWrap>
+            {status && (
+              <Text as="span" size="small" color="color.text.subtle">
+                {status}
+              </Text>
+            )}
+            {s.round > 1 && <Lozenge>{`Round ${s.round}`}</Lozenge>}
+          </Inline>
+        )}
       </Inline>
     </Box>
   );

@@ -1,18 +1,25 @@
 // Task Poker UI: the revealed votes. Tabs at the top: "All" is the summary (overall effort,
 // each segment's agreement, the facilitator's actions); a tab per voter shows that vote.
 import React, { useState } from 'react';
-import { Box, Button, Heading, Inline, Label, Lozenge, SectionMessage, Stack, Tab, TabList, TabPanel, Tabs, Text, Textfield, User, xcss } from '@forge/react';
+import { Box, Button, Heading, Inline, Label, Lozenge, SectionMessage, Stack, Strong, Tab, TabList, TabPanel, Tabs, Text, Textfield, User, xcss } from '@forge/react';
 import type { LaneEvidenceView } from '../../../poker/resolvers';
-import { effortOf, overallOf, segmentsOf, sizeOf, splitSegments, type Overall, type Segment } from '../../../poker/domain/segments';
+import { effortOf, middleHalf, overallOf, segmentsOf, sizeOf, splitSegments, type Overall, type Segment } from '../../../poker/domain/segments';
 import { DEFAULT_POKER_SETTINGS as SETTINGS, type Decision, type Option, type Vote } from '../../../poker/domain/types';
 import { suggestionFromReadiness } from '../../../shared/suggestion';
 import { type Params, payloadOf, OPTION_LABEL, blockerOf, formatTokens, paramsFromSuggestion, paramsText, SEGMENT_LABEL, segmentRule, TIER_SHORT, valueLabel, type ViewProps } from './shared';
 import { OptionCards, ParamsEditor } from './editors';
-import { DotColumns, EffortScale, ShareBar } from './charts';
+import { DotColumns, DotLegend, EffortScale, ShareBar } from './charts';
 
 const panelBox = xcss({ paddingBlockStart: 'space.200' });
-const splitRow = xcss({ padding: 'space.100', borderRadius: 'border.radius.100', backgroundColor: 'color.background.accent.yellow.subtlest' });
-const plainRow = xcss({ padding: 'space.100' });
+const splitRow = xcss({ padding: 'space.150', backgroundColor: 'color.background.accent.yellow.subtlest' });
+const plainRow = xcss({ padding: 'space.150' });
+const headRow = xcss({ paddingInline: 'space.150', paddingBlock: 'space.100', backgroundColor: 'color.background.neutral.subtle.hovered' });
+const rule = xcss({ height: '1px', backgroundColor: 'color.border' });
+// The segment table: name, how the votes spread, proposal. The columns wrap under each other in a
+// narrow panel.
+const nameCol = xcss({ width: '30%', minWidth: '110px' });
+const spreadCol = xcss({ width: '40%', minWidth: '160px', flexGrow: 1 });
+const proposalCol = xcss({ width: '20%', minWidth: '88px' });
 
 export type Names = (id: string) => string;
 
@@ -55,56 +62,82 @@ export const SegmentRow = ({ x, lanes, name, bindingId }: { x: Segment; lanes: V
   const total = x.buckets.reduce((n, b) => n + b.count, 0) + x.na.length;
   const share = (n: number) => (total ? (n / total) * 100 : 0);
   const split = x.relevant && x.agreement === 'split';
+  const nums = x.key === 'storyPoints' ? x.buckets.flatMap((b) => b.voterIds.map(() => Number(b.value))) : [];
   return (
     <Box xcss={split ? splitRow : plainRow}>
-      <Stack space="space.075">
-        <Inline space="space.100" alignBlock="start" spread="space-between">
-          <Stack space="space.0">
-            <Text weight="medium">{SEGMENT_LABEL[x.key]}</Text>
+      <Inline space="space.150" alignBlock="start" shouldWrap>
+        <Box xcss={nameCol}>
+          <Stack space="space.025">
+            <Text weight="semibold">{SEGMENT_LABEL[x.key]}</Text>
             <Text size="small" color="color.text.subtle">
               {segmentRule(x)}
             </Text>
           </Stack>
+        </Box>
+        <Box xcss={spreadCol}>
+          <Stack space="space.075">
+            {x.key === 'storyPoints' ? (
+              <DotColumns buckets={x.buckets} proposal={x.proposal} bindingId={bindingId} middle={middleHalf(nums)} />
+            ) : (
+              <ShareBar
+                parts={[
+                  ...(x.kind === 'categorical' ? [...x.buckets].sort((a, b) => Number(b.value === x.proposal) - Number(a.value === x.proposal)) : x.buckets).map((b) => ({
+                    key: String(b.value),
+                    pct: share(b.count),
+                    tone: b.value === x.proposal ? ('proposal' as const) : ('other' as const),
+                  })),
+                  { key: 'na', pct: share(x.na.length), tone: 'na' as const },
+                ]}
+              />
+            )}
+            {x.key !== 'storyPoints' && <Counts x={x} lanes={lanes} />}
+            {split && x.hearFirst.length > 0 && (
+              <Text size="small" color="color.text.danger">
+                {`Hear first: ${x.hearFirst.map((h) => `${name(h.voterId)} (${valueLabel(x.key, h.value, lanes)})`).join(', ')}`}
+              </Text>
+            )}
+            {!x.relevant && (
+              <Text size="small" color="color.text.subtlest">
+                {x.reason === 'Nobody voted on this.' ? x.reason : 'Not needed for the proposed option.'}
+              </Text>
+            )}
+          </Stack>
+        </Box>
+        <Box xcss={proposalCol}>
           <Stack space="space.050" alignInline="end">
-            <Text weight="bold">{valueLabel(x.key, x.proposal, lanes)}</Text>
+            <Heading size="small">{valueLabel(x.key, x.proposal, lanes)}</Heading>
             {x.relevant ? (
-              <Lozenge appearance={AGREEMENT[x.agreement].appearance} maxWidth={200}>
+              <Lozenge appearance={AGREEMENT[x.agreement].appearance} maxWidth={160}>
                 {agreementText(x)}
               </Lozenge>
             ) : (
               <Lozenge>Not needed</Lozenge>
             )}
           </Stack>
-        </Inline>
-        {x.key === 'storyPoints' ? (
-          <DotColumns buckets={x.buckets} proposal={x.proposal} bindingId={bindingId} />
-        ) : (
-          <ShareBar
-            parts={[
-              ...(x.kind === 'categorical' ? [...x.buckets].sort((a, b) => Number(b.value === x.proposal) - Number(a.value === x.proposal)) : x.buckets).map((b) => ({
-                key: String(b.value),
-                pct: share(b.count),
-                tone: b.value === x.proposal ? ('proposal' as const) : ('other' as const),
-              })),
-              { key: 'na', pct: share(x.na.length), tone: 'na' as const },
-            ]}
-          />
-        )}
-        {x.key !== 'storyPoints' && <Counts x={x} lanes={lanes} />}
-        {split && x.hearFirst.length > 0 && (
-          <Text size="small" color="color.text.danger">
-            {`Hear first: ${x.hearFirst.map((h) => `${name(h.voterId)} (${valueLabel(x.key, h.value, lanes)})`).join(', ')}`}
-          </Text>
-        )}
-        {!x.relevant && (
-          <Text size="small" color="color.text.subtlest">
-            {x.reason === 'Nobody voted on this.' ? x.reason : 'Not needed for the proposed option.'}
-          </Text>
-        )}
-      </Stack>
+        </Box>
+      </Inline>
     </Box>
   );
 };
+
+/** The header of the segment table. */
+const SegmentHead = ({ count }: { count: number }) => (
+  <Box xcss={headRow}>
+    <Inline space="space.150" alignBlock="center" shouldWrap>
+      <Box xcss={nameCol}>
+        <Text as="span" size="small" color="color.text.subtle">Segment</Text>
+      </Box>
+      <Box xcss={spreadCol}>
+        <Text as="span" size="small" color="color.text.subtle">{`How the ${count} vote${count === 1 ? '' : 's'} spread`}</Text>
+      </Box>
+      <Box xcss={proposalCol}>
+        <Stack alignInline="end">
+          <Text as="span" size="small" color="color.text.subtle">Proposal</Text>
+        </Stack>
+      </Box>
+    </Inline>
+  </Box>
+);
 
 /**
  * The overall effort of the proposal, or of the decision once decided (`decided`): its size and
@@ -160,17 +193,7 @@ export const OverallEffort = ({ o, votes, s, name, decided }: { o: Overall; vote
         </Stack>
       </Inline>
       <EffortScale votes={o.votes} proposal={prop} middle={o.middle} bindingId={bindingId} />
-      <Inline space="space.200" shouldWrap>
-        <Text as="span" size="small" color="color.text.subtle">
-          ● Binding vote
-        </Text>
-        <Text as="span" size="small" color="color.text.subtle">
-          ○ Advisory vote
-        </Text>
-        {o.middle && (
-          <Text as="span" size="small" color="color.text.subtle">{`Outlined: middle half of votes (${o.middle.from}–${o.middle.to} pts)`}</Text>
-        )}
-      </Inline>
+      <DotLegend middle={o.middle ? `${o.middle.from}–${o.middle.to} pts` : null} />
       {prop && (
         <Stack space="space.075">
           <Inline spread="space-between">
@@ -278,7 +301,11 @@ export const ResultsView = ({ s, view, lanes, guardReadiness, canFacilitate, bus
   const name: Names = (id) => s.names?.[id] ?? `Voter ${votes.findIndex((v) => v.voterId === id) + 1}`;
   const aiFit = suggestionFromReadiness(view.readiness);
   const proposal = paramsFromSuggestion(r.suggested);
-  const acceptBlock = !proposal.option ? 'Who builds is tied: adjust the proposal and pick one.' : blockerOf(proposal, lanes, guardReadiness)?.text ?? null;
+  const acceptBlock = !proposal.option
+    ? 'Who builds is tied: adjust the proposal and pick one.'
+    : proposal.option !== 'human' && lanes.length > 0 && !proposal.lane
+    ? 'Nobody proposed a lane, and the decision needs one: pick it in Adjust and finalize.'
+    : blockerOf(proposal, lanes, guardReadiness)?.text ?? null;
   // A revote of only the split segments needs something settled to keep.
   const canFocus = split.length > 0 && settled > 0;
 
@@ -288,7 +315,8 @@ export const ResultsView = ({ s, view, lanes, guardReadiness, canFacilitate, bus
       {split.length > 0 && (
         <SectionMessage appearance="warning">
           <Text>
-            {`${split.length} segment${split.length === 1 ? ' is' : 's are'} split. Hear the outliers, then revote only ${split.length === 1 ? 'that segment' : 'those segments'}.${settled > 0 ? ` The other ${settled} ${settled === 1 ? 'is' : 'are'} settled.` : ''}`}
+            <Strong>{`${split.length} segment${split.length === 1 ? ' is' : 's are'} split.`}</Strong>
+            {` Hear the outliers, then revote only ${split.length === 1 ? 'that segment' : 'those segments'}.${settled > 0 ? ` The other ${settled} ${settled === 1 ? 'is' : 'are'} settled.` : ''}`}
           </Text>
         </SectionMessage>
       )}
@@ -306,16 +334,15 @@ export const ResultsView = ({ s, view, lanes, guardReadiness, canFacilitate, bus
           </Inline>
         </Stack>
       )}
-      <Stack space="space.050">
-        <Inline space="space.100" spread="space-between">
-          <Text as="span" size="small" weight="medium" color="color.text.subtle">{`Segment · how the ${votes.length} vote${votes.length === 1 ? '' : 's'} spread`}</Text>
-          <Text as="span" size="small" weight="medium" color="color.text.subtle">
-            Proposal
-          </Text>
-        </Inline>
+      <Stack space="space.0">
+        <SegmentHead count={votes.length} />
         {segments.map((x) => (
-          <SegmentRow key={x.key} x={x} lanes={lanes} name={name} bindingId={bindingId} />
+          <Stack key={x.key} space="space.0">
+            <Box xcss={rule} />
+            <SegmentRow x={x} lanes={lanes} name={name} bindingId={bindingId} />
+          </Stack>
         ))}
+        <Box xcss={rule} />
       </Stack>
       {lanes.length > 0 && evidence && (
         <Text size="small" color="color.text.subtle">
@@ -392,6 +419,14 @@ export const ResultsView = ({ s, view, lanes, guardReadiness, canFacilitate, bus
     </Stack>
   );
 
+  // Explain only the marks the tabs actually carry.
+  const tabKey = [
+    bindingId && votes.some((v) => v.voterId === bindingId) ? '● binding vote' : '',
+    outliers.size > 0 ? '◆ outlier in a split segment' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <Stack space="space.150">
       {header}
@@ -405,9 +440,11 @@ export const ResultsView = ({ s, view, lanes, guardReadiness, canFacilitate, bus
         <TabPanel>
           <Box xcss={panelBox}>
             <Stack space="space.150">
-              <Text size="small" color="color.text.subtle">
-                ● binding vote · ◆ outlier in a split segment
-              </Text>
+              {tabKey && (
+                <Text size="small" color="color.text.subtle">
+                  {tabKey}
+                </Text>
+              )}
               {All}
             </Stack>
           </Box>
