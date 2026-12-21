@@ -210,7 +210,7 @@ const App = () => {
         <Stack space="space.200">
           <Inline spread="space-between">
             <Heading size="small">Criteria weights</Heading>
-            <Text color={weightSum === 100 ? 'color.text.success' : 'color.text.danger'}>{`Total ${weightSum} / 100`}</Text>
+            <Text as="span" color={weightSum === 100 ? 'color.text.success' : 'color.text.danger'}>{`Total ${weightSum} / 100`}</Text>
           </Inline>
           <Inline space="space.300" shouldWrap>
             {IDS.map((id) => (

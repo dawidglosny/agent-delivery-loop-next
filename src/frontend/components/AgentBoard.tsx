@@ -79,7 +79,7 @@ const NextCell = ({ c }: { c: Card }) => (
     {c.next && (
       <Inline space="space.075" alignBlock="center" shouldWrap>
         <Lozenge appearance={STATE_APPEARANCE[c.column]}>{COLUMN_LABEL[c.column]}</Lozenge>
-        <Text weight="medium">{c.next}</Text>
+        <Text as="span" weight="medium">{c.next}</Text>
       </Inline>
     )}
     <Text size="small" color="color.text.subtle">

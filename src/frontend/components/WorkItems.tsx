@@ -202,7 +202,7 @@ const Outcomes = ({ o }: { o: NonNullable<ProjectView['outcomes']> }) => (
         {o.byOption.map((s) => (
           <Inline key={s.option} space="space.100" alignBlock="center">
             <Lozenge appearance={s.option === 'human' ? 'default' : 'success'}>{OPTION[s.option]}</Lozenge>
-            <Text>{outcomeLine(s)}</Text>
+            <Text as="span">{outcomeLine(s)}</Text>
           </Inline>
         ))}
       </Stack>
@@ -214,7 +214,7 @@ const Outcomes = ({ o }: { o: NonNullable<ProjectView['outcomes']> }) => (
           {o.byBand.map((s) => (
             <Inline key={s.band} space="space.100" alignBlock="center">
               <Lozenge appearance={BAND_APPEARANCE[s.band]}>{BAND_LABEL[s.band]}</Lozenge>
-              <Text>{outcomeLine(s)}</Text>
+              <Text as="span">{outcomeLine(s)}</Text>
             </Inline>
           ))}
         </Stack>
@@ -264,7 +264,7 @@ export const WorkItems = ({ view, busy, onOpenAgentWork }: { view: ProjectView; 
       </Inline>
 
       <Inline space="space.100" alignBlock="center" shouldWrap>
-        <Text size="small" color="color.text.subtle">
+        <Text as="span" size="small" color="color.text.subtle">
           {filter === 'all'
             ? `Showing all ${plural(open.length, 'work item', 'work items')} to triage, closest to a decision first.`
             : `Showing ${FUNNEL.find((g) => g.key === filter)?.label ?? ''} (${count(filter)}).`}

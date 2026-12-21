@@ -66,7 +66,7 @@ const CriterionRow = ({ c }: { c: CriterionResult }) => {
             ariaLabel={`${CRITERION_NAME[c.id]}: ${c.points} of ${c.max}`}
           />
         </Box>
-        <Text weight="medium">
+        <Text as="span" weight="medium">
           {c.points}/{c.max}
         </Text>
       </Inline>
@@ -123,7 +123,7 @@ const ScoredView = ({
       <Stack space="space.100">
         <Inline space="space.100" alignBlock="baseline">
           <Heading size="xlarge">{String(r.score)}</Heading>
-          <Text color="color.text.subtle">/ 100</Text>
+          <Text as="span" color="color.text.subtle">/ 100</Text>
           <Lozenge appearance={BAND_APPEARANCE[r.band]} isBold>
             {BAND_LABEL[r.band]}
           </Lozenge>
@@ -146,7 +146,7 @@ const ScoredView = ({
       <Stack space="space.150">
         <Inline spread="space-between">
           <Heading size="xsmall">Readiness criteria</Heading>
-          <Text size="small" color="color.text.subtle">
+          <Text as="span" size="small" color="color.text.subtle">
             Score / weight
           </Text>
         </Inline>
@@ -182,7 +182,7 @@ const ScoredView = ({
             {projection && (
               <Inline space="space.050" alignBlock="center">
                 <Icon glyph="check-circle" color="color.icon.success" label="" size="small" />
-                <Text color="color.text.success" weight="medium">
+                <Text as="span" color="color.text.success" weight="medium">
                   {projection}
                 </Text>
               </Inline>

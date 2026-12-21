@@ -70,7 +70,7 @@ export const LanesEditor = ({ lanes, savedKeys, error, onChange }: Props) => {
     <Stack space="space.200">
       <Inline spread="space-between" alignBlock="center">
         <Heading size="small">Agent lanes</Heading>
-        <Text color="color.text.subtle">{`${lanes.length} / ${MAX_LANES}`}</Text>
+        <Text as="span" color="color.text.subtle">{`${lanes.length} / ${MAX_LANES}`}</Text>
       </Inline>
       <Text>
         A lane is how agent work is delegated: which tool implements it, in what mode, and which checks it must pass before a

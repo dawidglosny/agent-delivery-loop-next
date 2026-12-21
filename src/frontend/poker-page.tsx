@@ -63,7 +63,7 @@ const App = () => {
     <Stack space="space.200">
       <Inline spread="space-between" alignBlock="center" space="space.100" shouldWrap>
         {/* Jira already shows the page title above, so no second heading here. */}
-        <Text color="color.text.subtle">
+        <Text as="span" color="color.text.subtle">
           Which open work items are ready to hand to an AI agent, what to fix first, and what the team decided in Task Poker.
         </Text>
         <Inline space="space.100">

@@ -48,13 +48,13 @@ export const ReviewModal = ({
       <ModalBody>
         <Stack space="space.150">
           <Inline space="space.100" alignBlock="center" shouldWrap>
-            <Text>Run:</Text>
+            <Text as="span">Run:</Text>
             <Lozenge appearance={run.appearance}>{run.statusLabel}</Lozenge>
-            <Text size="small" color="color.text.subtle">{`recorded on ${localDay(run.recordedAt)}`}</Text>
+            <Text as="span" size="small" color="color.text.subtle">{`recorded on ${localDay(run.recordedAt)}`}</Text>
           </Inline>
           {run.pullRequest ? (
             <Inline space="space.050" alignBlock="center">
-              <Text>Pull request:</Text>
+              <Text as="span">Pull request:</Text>
               <Link href={run.pullRequest} openNewTab>
                 {run.pullRequest}
               </Link>

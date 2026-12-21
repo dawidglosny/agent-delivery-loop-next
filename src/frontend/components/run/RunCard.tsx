@@ -11,10 +11,10 @@ export const RunCard = ({ r, children }: { r: RunView; children?: React.ReactNod
       <Lozenge appearance={r.appearance} isBold>
         {r.statusLabel}
       </Lozenge>
-      <Text size="small" color="color.text.subtle">{`Recorded on ${localDay(r.recordedAt)}`}</Text>
+      <Text as="span" size="small" color="color.text.subtle">{`Recorded on ${localDay(r.recordedAt)}`}</Text>
     </Inline>
     <Inline space="space.050" alignBlock="center">
-      <Text size="small" color="color.text.subtle">
+      <Text as="span" size="small" color="color.text.subtle">
         by
       </Text>
       <User accountId={r.recordedBy} />
@@ -58,7 +58,7 @@ export const RunCard = ({ r, children }: { r: RunView; children?: React.ReactNod
       )}
     </Stack>
     <Inline space="space.050" alignBlock="center">
-      <Text weight="medium">Pull request:</Text>
+      <Text as="span" weight="medium">Pull request:</Text>
       {r.pullRequest ? (
         <Link href={r.pullRequest} openNewTab>
           {r.pullRequest}
@@ -78,7 +78,7 @@ export const RunCard = ({ r, children }: { r: RunView; children?: React.ReactNod
 export const ReviewLine = ({ s, hideText = false }: { s: ReviewState; hideText?: boolean }) => (
   <Stack space="space.050">
     <Inline space="space.100" alignBlock="center" shouldWrap>
-      <Text weight="medium">Review:</Text>
+      <Text as="span" weight="medium">Review:</Text>
       <Lozenge appearance={s.appearance}>{s.label}</Lozenge>
       {!hideText && (
         <Text size="small" color="color.text.subtle">
@@ -88,7 +88,7 @@ export const ReviewLine = ({ s, hideText = false }: { s: ReviewState; hideText?:
     </Inline>
     {s.reviewedBy && (
       <Inline space="space.050" alignBlock="center">
-        <Text size="small" color="color.text.subtle">
+        <Text as="span" size="small" color="color.text.subtle">
           by
         </Text>
         <User accountId={s.reviewedBy} />
