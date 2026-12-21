@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { Box, Button, Checkbox, Icon, Inline, Label, Pressable, RadioGroup, Select, Stack, Text, Tooltip, xcss } from '@forge/react';
 import { laneRiskWarning, type GuardReadiness, type LaneRef } from '../../../poker/domain/lanes';
 import { laneFit, type FitReadiness, type LaneFit } from '../../../poker/domain/fit';
-import { DEFAULT_POKER_SETTINGS as SETTINGS, hasHumanEffort, type Option, type Reviewer, type SegmentKey } from '../../../poker/domain/types';
+import { DEFAULT_POKER_SETTINGS as SETTINGS, hasHumanEffort, type ModelTier, type Option, type Reviewer, type SegmentKey } from '../../../poker/domain/types';
 import { type Params, OPTIONS, TIER_SHORT, TIER_HINT, budgetOptions, iterationOptions, reviewerOptions, hint, pill, pillSelected, blockerOf, laneLabel, type Records } from './shared';
 
 export const LanePicker = ({
@@ -101,11 +101,13 @@ export const OptionCards = ({
   </Stack>
 );
 
-/** Equal-width square buttons for a short scale (S/M/L, the story point deck). */
-const cell = xcss({ width: '32px' });
+/** Section divider in the vote form. */
 const divider = xcss({ height: '1px', backgroundColor: 'color.border' });
 export const Divider = () => <Box xcss={divider} />;
+// Model, tokens and iterations: the same compact select, so the row is one height.
+const modelBox = xcss({ width: '64px' });
 const budgetBox = xcss({ width: '92px' });
+const tierOptions = SETTINGS.modelTiers.map((t) => ({ label: TIER_SHORT[t], value: t }));
 const iterationsBox = xcss({ width: '60px' });
 /** Story point cards: wide enough for two digits. */
 const card = xcss({ width: '40px' });
@@ -197,22 +199,19 @@ export const ParamsEditor = ({
       {showLane && <LanePicker p={p} lanes={lanes} onChange={onChange} disabled={off('lane')} records={records} readiness={readiness} fit={fit} />}
       <Divider />
       <Inline space="space.100" shouldWrap alignBlock="start">
-        <Stack space="space.050">
-          <Text size="small" weight="medium">
-            Model
-          </Text>
-          <Inline space="space.025">
-            {SETTINGS.modelTiers.map((t) => (
-              <Tooltip key={t} content={TIER_HINT[t]}>
-                <Box xcss={cell}>
-                  <Button shouldFitContainer isSelected={p.modelTier === t} isDisabled={off('modelTier')} onClick={() => onChange({ ...p, modelTier: t })}>
-                    {TIER_SHORT[t]}
-                  </Button>
-                </Box>
-              </Tooltip>
-            ))}
-          </Inline>
-        </Stack>
+        <Box xcss={modelBox}>
+          <Stack space="space.050">
+            <Label labelFor="tp-model">Model</Label>
+            <Select
+              inputId="tp-model"
+              spacing="compact"
+              isDisabled={off('modelTier')}
+              options={tierOptions}
+              value={tierOptions.find((o) => o.value === p.modelTier)}
+              onChange={(o: { value: ModelTier }) => onChange({ ...p, modelTier: o.value })}
+            />
+          </Stack>
+        </Box>
         <Box xcss={budgetBox}>
           <Stack space="space.050">
             <Label labelFor="tp-budget">Tokens ≤</Label>
