@@ -2,8 +2,6 @@
 import type Resolver from '@forge/resolver';
 import { randomUUID } from 'node:crypto';
 import {
-  applyTimer,
-  timerExpired,
   authorize,
   buildDecision,
   checkVote,
@@ -15,7 +13,6 @@ import {
   restoreDecided,
   resolveRole,
   reveal,
-  startTimer,
   withParticipant,
   type Action,
 } from './domain/session';
@@ -144,7 +141,7 @@ type Loaded = {
 
 const laneCtx = (l: Pick<Loaded, 'lanes' | 'stored'>): LaneContext => ({ lanes: l.lanes, readiness: toGuardReadiness(l.stored) });
 
-/** Loads everything a resolver needs and applies the lazy timer (TP-FR-32). */
+/** Loads everything a resolver needs. */
 async function load(ctx: Ctx, fresh: boolean): Promise<Loaded | PokerEnvelope<never>> {
   const accountId = ctx.accountId;
   // Only the panel's own context names the work item: a payload never picks another one.
@@ -156,22 +153,9 @@ async function load(ctx: Ctx, fresh: boolean): Promise<Loaded | PokerEnvelope<ne
 
   const now = new Date().toISOString();
   const [found, settings, stored] = await Promise.all([store.getSession(id), loadSettings(), storedReadiness(id)]);
-  let session = found ?? null;
+  const session = found ?? null;
   const lanes = settings.lanes.map(toLaneRef);
-  let votes: Vote[] = session ? currentVotes(session, await store.listVotes(session.id, session.round)) : [];
-  if (session && timerExpired(session, now)) {
-    // The timer reveals only once the voters' permissions are known; until then it waits.
-    const left = votes.length ? await votersWithoutEdit(ctx.extension?.issue?.key ?? '', votes) : [];
-    const executor = votes.length ? await executorOf(id) : null;
-    const timed = left && executor !== undefined ? applyTimer(session, votes, SETTINGS, now, laneCtx({ lanes, stored }), left, executor) : session;
-    if (timed !== session) {
-      // Only when nobody changed the session since this read; otherwise show what is stored now.
-      const saved = await store.replaceSession(timed, store.revOf(session));
-      session = saved ?? (await store.getSession(id)) ?? null;
-      // Re-read the votes either way: a reveal can leave some out (TP-FR-62).
-      votes = session ? currentVotes(session, await store.listVotes(session.id, session.round)) : [];
-    }
-  }
+  const votes: Vote[] = session ? currentVotes(session, await store.listVotes(session.id, session.round)) : [];
   const role = resolveRole({ accountId, facilitatorId: session?.facilitatorId ?? null, canEdit: perms.canEdit, canAdmin: perms.canAdmin });
   return {
     issueId: id,
@@ -345,10 +329,10 @@ export function registerPokerResolvers(resolver: Resolver) {
     const denied = guard(l, 'vote');
     if (denied) return denied;
     const s = l.session!;
-    const check = checkVote(s, typeof p.round === 'number' ? p.round : -1, l.now);
+    const check = checkVote(s, typeof p.round === 'number' ? p.round : -1);
     if (!check.ok) return fail(check.error.code, check.error.message);
     // In a revote of the split segments, the settled ones keep the agreed value (TP redesign).
-    const params = validateParams(applyFocus(p, s.focus), SETTINGS, laneCtx(l));
+    const params = validateParams(applyFocus(p, s.focus), SETTINGS, { ...laneCtx(l), laneOptional: true });
     if (!params.ok) return fail(params.error.code, params.error.message, params.error.field);
     // The vote counts only while the round is still open: a reveal or a new round since this read wins.
     let current = await store.getSession(l.issueId);
@@ -400,15 +384,6 @@ export function registerPokerResolvers(resolver: Resolver) {
   };
   define(resolver, 'resetRound', newRound('resetRound'));
   define(resolver, 'revote', newRound('revote'));
-
-  define(resolver, 'startTimer', async (l, p) => {
-    const denied = guard(l, 'startTimer');
-    if (denied) return denied;
-    const r = startTimer(l.session!, typeof p.seconds === 'number' ? p.seconds : 0, l.now);
-    if (!r.ok) return fail(r.error.code, r.error.message, r.error.field);
-    if (!(await save(l, r.value))) return CHANGED();
-    return view(l, r.value, l.votes);
-  });
 
   define(resolver, 'finalize', async (l, p) => {
     const denied = guard(l, 'finalize') ?? roundGuard(l, p.round);

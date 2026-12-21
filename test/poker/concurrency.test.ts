@@ -202,11 +202,11 @@ describe('TP-FR-62: a vote counts only while its voter can edit the work item', 
     expect(r).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
   });
 
-  it('the timer reveal leaves the vote out too', async () => {
+  it('an expired timer on an older session reveals nothing: the facilitator reveals', async () => {
     kv.map.set('tp:session:1', voting({ participantIds: ['fac', 'gone'], timerEndsAt: '2026-01-01T00:00:00.000Z', rev: 1 }));
     twoVotes();
     const r = await call('getSession', 'fac');
-    expect(r.data.session).toMatchObject({ state: 'REVEALED', result: { totalVotes: 1, notCounted: ['gone'] } });
-    expect(r.data.session.votes).toHaveLength(1);
+    expect(r.data.session).toMatchObject({ state: 'VOTING', votedCount: 2 });
+    expect(stored()).toMatchObject({ state: 'VOTING', rev: 1 });
   });
 });

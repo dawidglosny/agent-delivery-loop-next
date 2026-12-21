@@ -13,7 +13,7 @@ import { ResultsView } from './poker/ResultsView';
 import { DecidedView } from './poker/DecidedView';
 
 export const PokerSession = () => {
-  const { res, view, s, busy, notice, call, remaining } = usePokerSession();
+  const { res, view, s, busy, notice, call } = usePokerSession();
   const [draft, setDraft] = useState<Params>(paramsFrom(null));
   const [final, setFinal] = useState<Params | null>(null);
   const [note, setNote] = useState('');
@@ -142,7 +142,7 @@ export const PokerSession = () => {
     records,
   };
 
-  if (s.state === 'VOTING') return <VotingView {...props} draft={draft} setDraft={setDraft} remaining={remaining} />;
+  if (s.state === 'VOTING') return <VotingView {...props} draft={draft} setDraft={setDraft} />;
   if (s.state === 'REVEALED' && s.result) {
     return <ResultsView {...props} final={final} setFinal={setFinal} note={note} setNote={setNote} evidence={evidence} />;
   }

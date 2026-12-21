@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { aggregate, median, snapUp } from '../../src/poker/domain/aggregate';
 import { decisionLabel, statusLozenge, toProperty } from '../../src/poker/domain/property';
 import {
-  applyTimer,
   authorize,
   buildDecision,
   checkVote,
@@ -15,7 +14,6 @@ import {
   resolveRole,
   reveal,
   NO_EDITORS_MESSAGE,
-  startTimer,
   withParticipant,
   type Action,
 } from '../../src/poker/domain/session';
@@ -146,7 +144,6 @@ describe('roles and authorization (§3.1)', () => {
     ['resetRound', 'facilitator', 'REVEALED', 'INVALID_STATE'],
     ['revote', 'facilitator', 'REVEALED', true],
     ['revote', 'facilitator', 'VOTING', 'INVALID_STATE'],
-    ['startTimer', 'facilitator', 'VOTING', true],
     ['finalize', 'facilitator', 'REVEALED', true],
     ['finalize', 'facilitator', 'VOTING', 'INVALID_STATE'],
     ['finalize', 'participant', 'REVEALED', 'FORBIDDEN'],
@@ -233,23 +230,16 @@ describe('session lifecycle', () => {
     expect(s.history[0]!.round).toBe(3);
   });
 
-  it('AC-11 / AC-12: timer expiry reveals lazily and rejects late votes', () => {
-    const t = startTimer(fresh(), 10, now);
-    if (!t.ok) throw new Error();
-    expect(checkVote(t.value, 1, later(5)).ok).toBe(true);
-    expect(checkVote(t.value, 1, later(11))).toMatchObject({ ok: false, error: { code: 'TIMER_EXPIRED' } });
-    expect(applyTimer(t.value, [human()], S, later(5))).toBe(t.value);
-    expect(applyTimer(t.value, [human(), human()], S, later(30)).state).toBe('REVEALED');
-    const noVotes = applyTimer(t.value, [], S, later(30));
-    expect(noVotes).toMatchObject({ state: 'VOTING', timerEndsAt: null });
-    expect(startTimer(fresh(), 30, now)).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
+  it('ignores a timer left on an older session: votes still count, nothing reveals by itself', () => {
+    const old = { ...fresh(), timerEndsAt: '2026-01-01T00:00:00.000Z' };
+    expect(checkVote(old, 1).ok).toBe(true);
   });
 
   it('rejects votes on a stale round or in the wrong state', () => {
-    expect(checkVote(fresh(), 2, now)).toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } });
+    expect(checkVote(fresh(), 2)).toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } });
     const r = reveal(fresh(), [human()], S, now);
     if (!r.ok) throw new Error();
-    expect(checkVote(r.value, 1, now)).toMatchObject({ ok: false, error: { code: 'INVALID_STATE' } });
+    expect(checkVote(r.value, 1)).toMatchObject({ ok: false, error: { code: 'INVALID_STATE' } });
   });
 
   it('AC-07: finalize builds the property; reopen moves to VOTING with history', () => {
@@ -323,16 +313,13 @@ describe('session lifecycle', () => {
     expect(r.value.result).not.toHaveProperty('notCounted');
   });
 
-  it('TP-FR-62: when no vote counts, reveal says why and the timer only stops', () => {
+  it('TP-FR-62: when no vote counts, reveal says why', () => {
     expect(reveal(fresh(), [{ ...human(), voterId: 'b' }], S, now, undefined, ['b'])).toMatchObject({
       ok: false,
       error: { code: 'NO_VOTES', message: NO_EDITORS_MESSAGE },
     });
-    const t = startTimer(fresh(), 10, now);
-    if (!t.ok) throw new Error();
-    expect(applyTimer(t.value, [{ ...human(), voterId: 'b' }], S, later(30), undefined, ['b'])).toMatchObject({ state: 'VOTING', timerEndsAt: null });
-    const revealed = applyTimer(t.value, [{ ...human(), voterId: 'b' }, { ...human(), voterId: 'c' }], S, later(30), undefined, ['b']);
-    expect(revealed.result).toMatchObject({ totalVotes: 1, notCounted: ['b'] });
+    const revealed = reveal(fresh(), [{ ...human(), voterId: 'b' }, { ...human(), voterId: 'c' }], S, now, undefined, ['b']);
+    expect(revealed.ok && revealed.value.result).toMatchObject({ totalVotes: 1, notCounted: ['b'] });
   });
 });
 

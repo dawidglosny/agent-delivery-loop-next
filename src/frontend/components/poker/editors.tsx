@@ -1,10 +1,10 @@
 // Task Poker UI: the vote form controls (option, lane, model, budget, reviewer, estimate).
-import React from 'react';
-import { Box, Button, ButtonGroup, Icon, Inline, Label, Pressable, RadioGroup, Select, Stack, Text, Tooltip, xcss } from '@forge/react';
+import React, { useState } from 'react';
+import { Box, Button, Checkbox, Icon, Inline, Label, Pressable, RadioGroup, Select, Stack, Text, Tooltip, xcss } from '@forge/react';
 import { laneRiskWarning, type GuardReadiness, type LaneRef } from '../../../poker/domain/lanes';
 import { laneFit, type FitReadiness, type LaneFit } from '../../../poker/domain/fit';
 import { DEFAULT_POKER_SETTINGS as SETTINGS, hasHumanEffort, type Option, type Reviewer, type SegmentKey } from '../../../poker/domain/types';
-import { type Params, OPTIONS, TIER_SHORT, TIER_HINT, budgetOptions, iterationOptions, reviewerOptions, hint, pill, pillSelected, fieldBox, blockerOf, laneLabel, type Records } from './shared';
+import { type Params, OPTIONS, TIER_SHORT, TIER_HINT, budgetOptions, iterationOptions, reviewerOptions, hint, pill, pillSelected, blockerOf, laneLabel, type Records } from './shared';
 
 export const LanePicker = ({
   p,
@@ -88,7 +88,7 @@ export const OptionCards = ({
           >
             <Inline space="space.075" alignBlock="center" shouldWrap>
               <Icon glyph={o.icon} label="" color={value === o.value ? 'color.icon.selected' : 'color.icon'} />
-              <Text weight="medium" color={value === o.value ? 'color.text.selected' : 'color.text'}>
+              <Text as="span" weight="medium" color={value === o.value ? 'color.text.selected' : 'color.text'}>
                 {o.label}
               </Text>
               {/* Not by colour alone: a check (read out as "selected") marks the choice. */}
@@ -100,6 +100,15 @@ export const OptionCards = ({
     </Inline>
   </Stack>
 );
+
+/** Equal-width square buttons for a short scale (S/M/L, the story point deck). */
+const cell = xcss({ width: '32px' });
+const divider = xcss({ height: '1px', backgroundColor: 'color.border' });
+export const Divider = () => <Box xcss={divider} />;
+const budgetBox = xcss({ width: '92px' });
+const iterationsBox = xcss({ width: '60px' });
+/** Story point cards: wide enough for two digits. */
+const card = xcss({ width: '40px' });
 
 /** Planning poker for human work: pick a card; pick it again to clear. */
 export const EstimatePicker = ({
@@ -120,22 +129,22 @@ export const EstimatePicker = ({
       {label}
     </Text>
     {help && hint(help)}
-    <Inline space="space.075" shouldWrap>
+    <Inline space="space.050" shouldWrap>
       {SETTINGS.storyPointDeck.map((n) => (
-        <Button
-          key={n}
-          isSelected={value === n}
-          iconBefore={value === n ? 'check' : undefined}
-          isDisabled={disabled}
-          onClick={() => onChange(value === n ? null : n)}
-        >
-          {String(n)}
-        </Button>
+        <Box key={n} xcss={card}>
+          <Button shouldFitContainer isSelected={value === n} isDisabled={disabled} onClick={() => onChange(value === n ? null : n)}>
+            {String(n)}
+          </Button>
+        </Box>
       ))}
     </Inline>
   </Stack>
 );
 
+/**
+ * The agent or hybrid vote: the lane (optional in a vote, behind a checkbox), then model, budget
+ * and iterations in one row, then who reviews and the human effort. Sections are divided by a line.
+ */
 export const ParamsEditor = ({
   p,
   onChange,
@@ -146,6 +155,7 @@ export const ParamsEditor = ({
   records,
   fit,
   locked,
+  laneOptional = false,
 }: {
   p: Params;
   onChange: (p: Params) => void;
@@ -158,42 +168,54 @@ export const ParamsEditor = ({
   blockedNote?: string;
   /** Segments settled in a revote of the split ones: shown, not editable. */
   locked?: ReadonlySet<SegmentKey>;
+  /** A vote may skip the lane: a checkbox turns the lane picker on. */
+  laneOptional?: boolean;
 }) => {
+  const [laneOn, setLaneOn] = useState(!laneOptional || !!p.lane);
   const off = (k: SegmentKey) => disabled || !!locked?.has(k);
   if (p.option === 'human') {
     return <EstimatePicker value={p.storyPoints} onChange={(n) => onChange({ ...p, storyPoints: n })} disabled={off('storyPoints')} />;
   }
   if (p.option !== 'agent' && p.option !== 'hybrid') return null;
-  const blocker = blockerOf(p, lanes, readiness);
+  const blocker = blockerOf(p, lanes, readiness, laneOptional);
+  const showLane = lanes.length === 0 || laneOn || !!p.lane;
   return (
     <Stack space="space.150">
-      <LanePicker p={p} lanes={lanes} onChange={onChange} disabled={off('lane')} records={records} readiness={readiness} fit={fit} />
-      <Inline space="space.200" shouldWrap alignBlock="start">
-        <Box xcss={fieldBox}>
-          <Stack space="space.050">
-            <Text size="small" weight="medium">
-              Model tier
-            </Text>
-            <ButtonGroup label="Model tier">
-              {SETTINGS.modelTiers.map((t) => (
-                <Tooltip key={t} content={TIER_HINT[t]}>
-                  <Button
-                    isSelected={p.modelTier === t}
-                    iconBefore={p.modelTier === t ? 'check' : undefined}
-                    isDisabled={off('modelTier')}
-                    onClick={() => onChange({ ...p, modelTier: t })}
-                  >
+      {laneOptional && lanes.length > 0 && (
+        <Checkbox
+          name="tp-lane-on"
+          label="Propose a lane"
+          isChecked={showLane}
+          isDisabled={off('lane')}
+          onChange={() => {
+            const next = !showLane;
+            setLaneOn(next);
+            if (!next && p.lane) onChange({ ...p, lane: null });
+          }}
+        />
+      )}
+      {showLane && <LanePicker p={p} lanes={lanes} onChange={onChange} disabled={off('lane')} records={records} readiness={readiness} fit={fit} />}
+      <Divider />
+      <Inline space="space.100" shouldWrap alignBlock="start">
+        <Stack space="space.050">
+          <Text size="small" weight="medium">
+            Model
+          </Text>
+          <Inline space="space.025">
+            {SETTINGS.modelTiers.map((t) => (
+              <Tooltip key={t} content={TIER_HINT[t]}>
+                <Box xcss={cell}>
+                  <Button shouldFitContainer isSelected={p.modelTier === t} isDisabled={off('modelTier')} onClick={() => onChange({ ...p, modelTier: t })}>
                     {TIER_SHORT[t]}
                   </Button>
-                </Tooltip>
-              ))}
-            </ButtonGroup>
-            {hint(TIER_HINT[p.modelTier])}
-          </Stack>
-        </Box>
-        <Box xcss={fieldBox}>
+                </Box>
+              </Tooltip>
+            ))}
+          </Inline>
+        </Stack>
+        <Box xcss={budgetBox}>
           <Stack space="space.050">
-            <Label labelFor="tp-budget">Token budget</Label>
+            <Label labelFor="tp-budget">Tokens ≤</Label>
             <Select
               inputId="tp-budget"
               spacing="compact"
@@ -202,12 +224,11 @@ export const ParamsEditor = ({
               value={budgetOptions.find((o) => o.value === p.tokenBudget)}
               onChange={(o: { value: number }) => onChange({ ...p, tokenBudget: o.value })}
             />
-            {hint('The agent stops once it has used this many tokens.')}
           </Stack>
         </Box>
-        <Box xcss={fieldBox}>
+        <Box xcss={iterationsBox}>
           <Stack space="space.050">
-            <Label labelFor="tp-iterations">Iteration limit</Label>
+            <Label labelFor="tp-iterations">Iterations</Label>
             <Select
               inputId="tp-iterations"
               spacing="compact"
@@ -216,10 +237,11 @@ export const ParamsEditor = ({
               value={iterationOptions.find((o) => o.value === p.iterationLimit)}
               onChange={(o: { value: number }) => onChange({ ...p, iterationLimit: o.value })}
             />
-            {hint('Build, test and fix rounds before the agent stops.')}
           </Stack>
         </Box>
       </Inline>
+      {hint(`${TIER_HINT[p.modelTier]} The agent stops at the token budget or after this many build, test and fix rounds.`)}
+      <Divider />
       <Stack space="space.050">
         <Label id="tp-reviewer-label" labelFor="tp-reviewer">
           Who reviews the result?
@@ -232,13 +254,8 @@ export const ParamsEditor = ({
           value={p.reviewer}
           onChange={(e) => onChange({ ...p, reviewer: (e.target.value as Reviewer) ?? 'human' })}
         />
-        {hint(
-          p.reviewer === 'human'
-            ? 'A person approves the pull request before it merges, so estimate their effort below.'
-            : 'An AI reviewer checks the pull request; no person is planned, so there is nothing to estimate.',
-        )}
       </Stack>
-      {hasHumanEffort(p) && (
+      {hasHumanEffort(p) ? (
         <EstimatePicker
           label="Human effort (story points)"
           help={p.option === 'hybrid' ? 'Finishing the draft and reviewing the PR.' : "Reviewing the agent's PR."}
@@ -246,6 +263,8 @@ export const ParamsEditor = ({
           onChange={(n) => onChange({ ...p, storyPoints: n })}
           disabled={off('storyPoints')}
         />
+      ) : (
+        hint('An AI reviewer checks the pull request; no person is planned, so there is nothing to estimate.')
       )}
       {blocker && (
         <Stack space="space.025">
@@ -262,4 +281,3 @@ export const ParamsEditor = ({
     </Stack>
   );
 };
-

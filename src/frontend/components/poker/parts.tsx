@@ -26,7 +26,7 @@ export const ReadinessLine = ({ r, note }: { r: SessionView['readiness']; note: 
       {r.bandCapped && (r.capDomains?.length ?? 0) > 0 && (
         <Text size="small" color="color.text.subtle">{`Touches ${domainList(r.capDomains ?? [])}: a person reviews it.`}</Text>
       )}
-      {r.gapCount > 0 && <Text size="small" color="color.text.subtle">The AI-Fit panel lists the gaps and how to fix them.</Text>}
+      {r.gapCount > 0 && <Text as="span" size="small" color="color.text.subtle">The AI-Fit panel lists the gaps and how to fix them.</Text>}
     </Inline>
   ) : (
     <Text size="small" color="color.text.subtle">

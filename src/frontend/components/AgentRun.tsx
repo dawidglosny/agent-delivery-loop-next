@@ -11,9 +11,26 @@ import { RunCard, ReviewLine } from './run/RunCard';
 import { ReviewModal } from './run/ReviewModal';
 import { RecordModal } from './run/RecordModal';
 
-export const AgentRun = ({ decidedAt }: { decidedAt: string }) => {
+/** What the decided view's header row needs from the runs: the summary line and whether to offer recording. */
+export type RunSummary = { text: string; canRecord: boolean; recordNote: string | null };
+
+export const AgentRun = ({
+  decidedAt,
+  recordOpen,
+  onRecordClose,
+  onSummary,
+}: {
+  decidedAt: string;
+  /** The record form, opened by the decided view's "Record run result" button. */
+  recordOpen?: boolean;
+  onRecordClose?: () => void;
+  onSummary?: (s: RunSummary) => void;
+}) => {
   const [res, setRes] = useState<AgentRunView | null>(null);
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const controlled = recordOpen !== undefined;
+  const open = controlled ? recordOpen : ownOpen;
+  const setOpen = (v: boolean) => (controlled ? !v && onRecordClose?.() : setOwnOpen(v));
   const [showEarlier, setShowEarlier] = useState(false);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
 
@@ -31,12 +48,19 @@ export const AgentRun = ({ decidedAt }: { decidedAt: string }) => {
     void load();
   }, [load, decidedAt]);
 
+  useEffect(() => {
+    if (!res || !onSummary) return;
+    if (!res.available) return onSummary({ text: 'Run history unavailable', canRecord: false, recordNote: res.text });
+    const n = res.runs.current.length;
+    onSummary({ text: n === 0 ? 'No run reported yet' : `${n} run${n === 1 ? '' : 's'} reported`, canRecord: res.canRecord, recordNote: res.recordNote ?? null });
+  }, [res]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!res) return <Spinner label="Loading agent runs" size="small" />;
 
   if (!res.available) {
     return (
       <Stack space="space.100">
-        <Heading size="xsmall">Agent run</Heading>
+        {!controlled && <Heading size="xsmall">Agent run</Heading>}
         <SectionMessage appearance="warning">
           <Text>{res.text}</Text>
         </SectionMessage>
@@ -77,7 +101,7 @@ export const AgentRun = ({ decidedAt }: { decidedAt: string }) => {
   ) : null;
   return (
     <Stack space="space.100">
-      <Heading size="xsmall">Agent run</Heading>
+      {!controlled && <Heading size="xsmall">Agent run</Heading>}
       <Text size="small" color="color.text.subtle">
         {res.selfReport}
       </Text>
@@ -102,7 +126,7 @@ export const AgentRun = ({ decidedAt }: { decidedAt: string }) => {
           {res.runs.earlierText}
         </Text>
       )}
-      {res.canRecord ? (
+      {controlled ? null : res.canRecord ? (
         <Inline shouldWrap>
           <Button onClick={() => setOpen(true)}>Record run result</Button>
         </Inline>

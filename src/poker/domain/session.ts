@@ -16,7 +16,6 @@ import {
 } from './types';
 
 export const MAX_HISTORY = 10;
-export const TIMER_SECONDS = [10, 60] as const;
 
 export type Action =
   | 'start'
@@ -24,7 +23,6 @@ export type Action =
   | 'reveal'
   | 'resetRound'
   | 'revote'
-  | 'startTimer'
   | 'finalize'
   | 'reopen'
   | 'cancel';
@@ -40,7 +38,6 @@ const FACILITATOR_ACTIONS: ReadonlySet<Action> = new Set([
   'reveal',
   'resetRound',
   'revote',
-  'startTimer',
   'finalize',
   'reopen',
   'cancel',
@@ -51,7 +48,6 @@ const ALLOWED_STATES: Record<Exclude<Action, 'start' | 'cancel'>, SessionState[]
   reveal: ['VOTING', 'REVEALED'], // REVEALED = idempotent (TP-FR-20)
   resetRound: ['VOTING'],
   revote: ['REVEALED'],
-  startTimer: ['VOTING'],
   finalize: ['REVEALED'],
   reopen: ['DECIDED'],
 };
@@ -97,14 +93,13 @@ export function newSession(p: {
   };
 }
 
-export const timerExpired = (s: Session, now: string): boolean =>
-  s.state === 'VOTING' && s.timerEndsAt !== null && now >= s.timerEndsAt;
-
-/** Checks for castVote (TP-FR-13, TP-FR-32) beyond authorization. */
-export function checkVote(s: Session, round: number, now: string): Outcome<true> {
+/**
+ * Checks for castVote (TP-FR-13) beyond authorization. There is no vote timer any more: a
+ * `timerEndsAt` left on an older session is ignored, the facilitator reveals.
+ */
+export function checkVote(s: Session, round: number): Outcome<true> {
   if (s.state !== 'VOTING') return fail('INVALID_STATE', 'This session has changed. Refreshing…');
   if (round !== s.round) return fail('ROUND_MISMATCH', 'This session has changed. Refreshing…');
-  if (timerExpired(s, now)) return fail('TIMER_EXPIRED', "Time's up. Votes are being revealed.");
   return ok(true);
 }
 
@@ -153,25 +148,6 @@ export function reveal(
 }
 
 /**
- * Lazy auto-reveal (TP-FR-32/33), run on getSession and castVote.
- * Returns the session unchanged when nothing is due.
- */
-export function applyTimer(
-  s: Session,
-  votes: Vote[],
-  settings: PokerSettings,
-  now: string,
-  ctx?: LaneContext,
-  notCounted: readonly string[] = [],
-  executorId: string | null = null,
-): Session {
-  if (!timerExpired(s, now)) return s;
-  if (votes.every((v) => notCounted.includes(v.voterId))) return { ...s, timerEndsAt: null, updatedAt: now };
-  const r = reveal(s, votes, settings, now, ctx, notCounted, executorId);
-  return r.ok ? r.value : s;
-}
-
-/**
  * Reset in VOTING or revote from REVEALED: new round, votes no longer counted (TP-FR-05/06).
  * `focus` revotes only the split segments; a reset keeps the round's focus, a full revote drops it.
  */
@@ -180,14 +156,6 @@ export function nextRound(s: Session, now: string, focus: Focus | null = null): 
     s.state === 'REVEALED' ? pushHistory(s.history, { round: s.round, result: s.result, decision: null, at: now }) : s.history;
   const nextFocus = s.state === 'VOTING' ? (s.focus ?? null) : focus;
   return { ...s, state: 'VOTING', round: s.round + 1, result: null, revealedAt: null, timerEndsAt: null, history, focus: nextFocus, updatedAt: now };
-}
-
-export function startTimer(s: Session, seconds: number, now: string): Outcome<Session> {
-  if (!(TIMER_SECONDS as readonly number[]).includes(seconds)) {
-    return fail('VALIDATION', 'Use a 10 second or 1 minute timer.', 'seconds');
-  }
-  const endsAt = new Date(Date.parse(now) + seconds * 1000).toISOString();
-  return ok({ ...s, timerEndsAt: endsAt, updatedAt: now });
 }
 
 export function buildDecision(

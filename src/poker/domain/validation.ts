@@ -23,7 +23,13 @@ export type VoteInput = {
  * At finalize `readiness` is the fresh result and `seen` the stored one the voters saw,
  * so the guard runs on fresh data and says when the score changed since the vote.
  */
-export type LaneContext = { lanes: LaneRef[]; readiness: GuardReadiness; seen?: GuardReadiness };
+export type LaneContext = {
+  lanes: LaneRef[];
+  readiness: GuardReadiness;
+  seen?: GuardReadiness;
+  /** A vote may leave the lane out (the voter has no view on it); a decision may not. */
+  laneOptional?: boolean;
+};
 const NO_LANES: LaneContext = { lanes: [], readiness: null };
 
 export type DelegationParams = {
@@ -82,7 +88,7 @@ export function validateParams(input: VoteInput, s: PokerSettings, ctx: LaneCont
   if (input.lane !== undefined && input.lane !== null && input.lane !== '') {
     lane = ctx.lanes.find((l) => l.key === input.lane) ?? null;
     if (!lane) return fail('VALIDATION', 'This lane no longer exists. Pick another.', 'lane');
-  } else if (ctx.lanes.length > 0) {
+  } else if (ctx.lanes.length > 0 && !ctx.laneOptional) {
     return fail('VALIDATION', 'Choose a lane.', 'lane');
   }
   const who = { option: option as Option, lane, reviewer: input.reviewer as Reviewer };

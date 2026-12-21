@@ -3,8 +3,8 @@
 import React, { useState } from 'react';
 import { Box, Button, Heading, Inline, Label, Lozenge, SectionMessage, Stack, Tab, TabList, TabPanel, Tabs, Text, Textfield, User, xcss } from '@forge/react';
 import type { LaneEvidenceView } from '../../../poker/resolvers';
-import { overallOf, segmentsOf, splitSegments, type Overall, type Segment } from '../../../poker/domain/segments';
-import { DEFAULT_POKER_SETTINGS as SETTINGS, type Option, type Vote } from '../../../poker/domain/types';
+import { effortOf, overallOf, segmentsOf, sizeOf, splitSegments, type Overall, type Segment } from '../../../poker/domain/segments';
+import { DEFAULT_POKER_SETTINGS as SETTINGS, type Decision, type Option, type Vote } from '../../../poker/domain/types';
 import { suggestionFromReadiness } from '../../../shared/suggestion';
 import { type Params, payloadOf, OPTION_LABEL, blockerOf, formatTokens, paramsFromSuggestion, paramsText, SEGMENT_LABEL, segmentRule, TIER_SHORT, valueLabel, type ViewProps } from './shared';
 import { OptionCards, ParamsEditor } from './editors';
@@ -14,7 +14,7 @@ const panelBox = xcss({ paddingBlockStart: 'space.200' });
 const splitRow = xcss({ padding: 'space.100', borderRadius: 'border.radius.100', backgroundColor: 'color.background.accent.yellow.subtlest' });
 const plainRow = xcss({ padding: 'space.100' });
 
-type Names = (id: string) => string;
+export type Names = (id: string) => string;
 
 const AGREEMENT: Record<Segment['agreement'], { word: string; appearance: 'success' | 'moved' | 'removed' }> = {
   strong: { word: 'Strong', appearance: 'success' },
@@ -51,7 +51,7 @@ const Counts = ({ x, lanes }: { x: Segment; lanes: ViewProps['lanes'] }) => (
   </Inline>
 );
 
-const SegmentRow = ({ x, lanes, name, bindingId }: { x: Segment; lanes: ViewProps['lanes']; name: Names; bindingId?: string }) => {
+export const SegmentRow = ({ x, lanes, name, bindingId }: { x: Segment; lanes: ViewProps['lanes']; name: Names; bindingId?: string }) => {
   const total = x.buckets.reduce((n, b) => n + b.count, 0) + x.na.length;
   const share = (n: number) => (total ? (n / total) * 100 : 0);
   const split = x.relevant && x.agreement === 'split';
@@ -106,9 +106,16 @@ const SegmentRow = ({ x, lanes, name, bindingId }: { x: Segment; lanes: ViewProp
   );
 };
 
-const OverallEffort = ({ o, votes, s, name }: { o: Overall; votes: Vote[]; s: ViewProps['s']; name: Names }) => {
+/**
+ * The overall effort of the proposal, or of the decision once decided (`decided`): its size and
+ * points, each vote on the XS–XL scale, and what the effort is made of.
+ */
+export const OverallEffort = ({ o, votes, s, name, decided }: { o: Overall; votes: Vote[]; s: ViewProps['s']; name: Names; decided?: Decision }) => {
   const r = s.result!;
-  const sug = r.suggested;
+  const sug = decided ?? r.suggested;
+  const parts = decided ? effortOf(decided, SETTINGS) : o.proposal;
+  const prop = parts ? { ...parts, size: sizeOf(parts.points) } : null;
+  const consensus: Segment['agreement'] | null = decided ? (decided.consensusPct >= SETTINGS.consensusStrong ? 'strong' : decided.consensusPct >= SETTINGS.consensusMajority ? 'majority' : 'split') : null;
   const known = o.votes.map((v) => v.points);
   const lo = known.length ? Math.min(...known) : null;
   const hi = known.length ? Math.max(...known) : null;
@@ -120,12 +127,12 @@ const OverallEffort = ({ o, votes, s, name }: { o: Overall; votes: Vote[]; s: Vi
       <Inline space="space.200" alignBlock="start" spread="space-between" shouldWrap>
         <Stack space="space.050">
           <Text size="small" weight="medium" color="color.text.subtle">
-            Overall effort · proposal
+            {decided ? 'Overall effort' : 'Overall effort · proposal'}
           </Text>
           <Inline space="space.150" alignBlock="center">
-            <Heading size="xxlarge">{o.proposal ? o.proposal.size : '?'}</Heading>
+            <Heading size="xxlarge">{prop ? prop.size : '?'}</Heading>
             <Stack space="space.0">
-              <Text>{o.proposal ? `${o.proposal.points} effort points` : 'Effort unknown'}</Text>
+              <Text>{prop ? `${prop.points} effort points` : 'Effort unknown'}</Text>
               <Text size="small" color="color.text.subtle">
                 {lo !== null && hi !== null
                   ? `${o.votes.length} vote${o.votes.length === 1 ? '' : 's'} from ${lo} pts (${sizeOfPts(lo)}) to ${hi} pts (${sizeOfPts(hi)})${unknown > 0 ? ` · ${unknown} without an estimate` : ''}`
@@ -138,12 +145,21 @@ const OverallEffort = ({ o, votes, s, name }: { o: Overall; votes: Vote[]; s: Vi
           <Text size="small" weight="medium" color="color.text.subtle">
             Agreement
           </Text>
-          <Lozenge appearance={OVERALL[o.agreement].appearance}>
-            {o.splitCount === 0 ? `${OVERALL[o.agreement].word} · all settled` : `${OVERALL[o.agreement].word} · ${o.splitCount} of ${o.segmentCount} split`}
-          </Lozenge>
+          {consensus && decided ? (
+            <>
+              <Lozenge appearance={AGREEMENT[consensus].appearance}>{`${AGREEMENT[consensus].word} · ${decided.consensusPct}%`}</Lozenge>
+              <Text size="small" color="color.text.subtle">
+                {o.splitCount === 0 ? 'Every segment was agreed' : `${o.splitCount} segment${o.splitCount === 1 ? '' : 's'} settled in discussion`}
+              </Text>
+            </>
+          ) : (
+            <Lozenge appearance={OVERALL[o.agreement].appearance}>
+              {o.splitCount === 0 ? `${OVERALL[o.agreement].word} · all settled` : `${OVERALL[o.agreement].word} · ${o.splitCount} of ${o.segmentCount} split`}
+            </Lozenge>
+          )}
         </Stack>
       </Inline>
-      <EffortScale votes={o.votes} proposal={o.proposal} middle={o.middle} bindingId={bindingId} />
+      <EffortScale votes={o.votes} proposal={prop} middle={o.middle} bindingId={bindingId} />
       <Inline space="space.200" shouldWrap>
         <Text as="span" size="small" color="color.text.subtle">
           ● Binding vote
@@ -155,27 +171,27 @@ const OverallEffort = ({ o, votes, s, name }: { o: Overall; votes: Vote[]; s: Vi
           <Text as="span" size="small" color="color.text.subtle">{`Outlined: middle half of votes (${o.middle.from}–${o.middle.to} pts)`}</Text>
         )}
       </Inline>
-      {o.proposal && (
+      {prop && (
         <Stack space="space.075">
           <Inline spread="space-between">
             <Text as="span" size="small" weight="medium" color="color.text.subtle">
               What makes up the effort
             </Text>
-            <Text as="span" size="small" color="color.text.subtle">{`${o.proposal.points} pts`}</Text>
+            <Text as="span" size="small" color="color.text.subtle">{`${prop.points} pts`}</Text>
           </Inline>
           <ShareBar
             parts={[
-              { key: 'h', pct: o.proposal.points ? ((o.proposal.human ?? 0) / o.proposal.points) * 100 : 0, tone: 'human' },
-              { key: 'a', pct: o.proposal.points ? ((o.proposal.agent ?? 0) / o.proposal.points) * 100 : 0, tone: 'agent' },
+              { key: 'h', pct: prop.points ? ((prop.human ?? 0) / prop.points) * 100 : 0, tone: 'human' },
+              { key: 'a', pct: prop.points ? ((prop.agent ?? 0) / prop.points) * 100 : 0, tone: 'agent' },
             ]}
           />
           <Inline space="space.200" spread="space-between" shouldWrap>
-            {o.proposal.human !== null && (
-              <Text as="span" size="small" color="color.text.brand">{`Human ${o.proposal.human} SP · ${humanWork(sug.option)}`}</Text>
+            {prop.human !== null && (
+              <Text as="span" size="small" color="color.text.brand">{`Human ${prop.human} SP · ${humanWork(sug.option)}`}</Text>
             )}
-            {o.proposal.agent !== null && (
+            {prop.agent !== null && (
               <Text as="span" size="small" color="color.text.discovery">
-                {`Agent ≈ ${o.proposal.agent} pts · ≤ ${formatTokens(sug.tokenBudget)} tokens · ${sug.iterationLimit} iter. · ${sug.modelTier ? TIER_SHORT[sug.modelTier] : '—'}`}
+                {`Agent ≈ ${prop.agent} pts · ≤ ${formatTokens(sug.tokenBudget)} tokens · ${sug.iterationLimit} iter. · ${sug.modelTier ? TIER_SHORT[sug.modelTier] : '—'}`}
               </Text>
             )}
           </Inline>
@@ -184,7 +200,7 @@ const OverallEffort = ({ o, votes, s, name }: { o: Overall; votes: Vote[]; s: Vi
           </Text>
         </Stack>
       )}
-      {r.binding && (
+      {r.binding && !decided && (
         <Text size="small" color={r.binding.cappedFrom ? 'color.text.warning' : 'color.text.subtle'}>
           {r.binding.cappedFrom
             ? `${name(r.binding.executorId)} is the assignee, so their vote is binding: ${OPTION_LABEL[r.binding.executorOption!]} instead of ${OPTION_LABEL[r.binding.cappedFrom]}.`

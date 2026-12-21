@@ -35,7 +35,6 @@ export type SessionView = {
     participants: { accountId: string; hasVoted: boolean }[];
     votedCount: number;
     participantCount: number;
-    timerEndsAt: string | null;
     /** Only when state !== 'VOTING' (TP-FR-14). */
     votes?: Vote[];
     result?: Result;
@@ -91,7 +90,6 @@ export function toSessionView(p: {
       participants,
       votedCount: participants.filter((x) => x.hasVoted).length,
       participantCount: participants.length,
-      timerEndsAt: s.timerEndsAt,
       ...(revealed ? { votes, ...(s.result ? { result: s.result } : {}) } : {}),
       decision: s.decision,
       laneState: s.decision ? laneStatus(s.decision, lanes, toGuardReadiness(p.readiness)) : null,

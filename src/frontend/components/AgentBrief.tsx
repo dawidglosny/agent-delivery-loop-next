@@ -21,7 +21,8 @@ import { viaText } from '../../dispatch/domain';
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 
-export const AgentBrief = () => {
+/** `bare`: only the button, for a row of actions; the caller says what it does. */
+export const AgentBrief = ({ bare = false }: { bare?: boolean }) => {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<Envelope<BriefView> | null>(null);
   const [posting, setPosting] = useState(false);
@@ -89,16 +90,22 @@ export const AgentBrief = () => {
 
   return (
     <>
-      <Stack space="space.050">
-        <Inline space="space.100" alignBlock="center" shouldWrap>
-          <Button appearance="primary" iconBefore="send" onClick={() => void show()}>
-            Hand off to agent
-          </Button>
-        </Inline>
-        <Text size="small" color="color.text.subtle">
-          Builds the agent brief: the task, decision, context, risks and working agreement in one prompt.
-        </Text>
-      </Stack>
+      {bare ? (
+        <Button appearance="primary" iconBefore="send" onClick={() => void show()}>
+          Hand off to agent
+        </Button>
+      ) : (
+        <Stack space="space.050">
+          <Inline space="space.100" alignBlock="center" shouldWrap>
+            <Button appearance="primary" iconBefore="send" onClick={() => void show()}>
+              Hand off to agent
+            </Button>
+          </Inline>
+          <Text size="small" color="color.text.subtle">
+            Builds the agent brief: the task, decision, context, risks and working agreement in one prompt.
+          </Text>
+        </Stack>
+      )}
       {open && (
         <Modal onClose={() => setOpen(false)} width="large" label="Agent brief">
           <ModalHeader>

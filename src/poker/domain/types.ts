@@ -111,6 +111,7 @@ export type Session = {
   round: number;
   facilitatorId: string;
   participantIds: string[];
+  /** From the removed vote timer: older sessions may carry one; it is ignored. Always null now. */
   timerEndsAt: string | null;
   revealedAt: string | null;
   result: Result | null;
@@ -163,7 +164,6 @@ export type ErrorCode =
   | 'NOT_FOUND'
   | 'INVALID_STATE'
   | 'ROUND_MISMATCH'
-  | 'TIMER_EXPIRED'
   | 'VALIDATION'
   | 'NO_VOTES'
   | 'PROPERTY_WRITE_FAILED'

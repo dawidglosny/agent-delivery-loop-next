@@ -1,5 +1,5 @@
-// Task Poker UI: the session state from the server, kept fresh by polling, events and the timer.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// Task Poker UI: the session state from the server, kept fresh by polling and events.
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { events, invoke, view as bridgeView } from '@forge/bridge';
 import type { SessionView } from '../../../poker/domain/view';
 import type { PokerEnvelope } from '../../../poker/resolvers';
@@ -7,14 +7,12 @@ import { AIFIT_SCORED_EVENT, isScoredFor } from '../../scoredEvent';
 
 /**
  * Loads the session, runs actions (`call`) and refreshes in the background. A failed action keeps
- * the shown view and sets `notice`; `remaining` is the timer countdown in seconds, or null.
+ * the shown view and sets `notice`.
  */
 export function usePokerSession() {
   const [res, setRes] = useState<PokerEnvelope<SessionView> | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tick, setTick] = useState(0);
-  const offset = useRef(0);
 
   const last = useRef('');
   const lastNote = useRef<string | null | undefined>(undefined);
@@ -37,7 +35,6 @@ export function usePokerSession() {
       const key = JSON.stringify({ ...r.data, serverTime: '' });
       if (key === last.current) return false;
       last.current = key;
-      offset.current = Date.parse(r.data.serverTime) - Date.now();
       setRes(r);
       setNotice(null); // the view moved on: an earlier "session has changed" note no longer applies (QA L3)
       return true;
@@ -55,12 +52,11 @@ export function usePokerSession() {
       const r = (await invoke(`poker.${fn}`, payload)) as PokerEnvelope<SessionView>;
       if (r.ok) {
         shown.current = true;
-        offset.current = Date.parse(r.data.serverTime) - Date.now();
-        last.current = JSON.stringify({ ...r.data, serverTime: '' });
+          last.current = JSON.stringify({ ...r.data, serverTime: '' });
         lastNote.current = r.data.readinessNote;
         setRes(r);
         setNotice(null);
-      } else if (['INVALID_STATE', 'ROUND_MISMATCH', 'TIMER_EXPIRED', 'NO_VOTES', 'VALIDATION', 'PROPERTY_WRITE_FAILED', 'RATE_LIMITED'].includes(r.error.code)) {
+      } else if (['INVALID_STATE', 'ROUND_MISMATCH', 'NO_VOTES', 'VALIDATION', 'PROPERTY_WRITE_FAILED', 'RATE_LIMITED'].includes(r.error.code)) {
         setNotice(r.error.message);
         if (r.error.code !== 'VALIDATION' && r.error.code !== 'PROPERTY_WRITE_FAILED') {
           const again = (await invoke('poker.getSession')) as PokerEnvelope<SessionView>;
@@ -136,20 +132,5 @@ export function usePokerSession() {
     };
   }, [s?.state, poll]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Countdown (TP-FR-31/32): re-render every second, refetch at zero.
-  const remaining = useMemo(() => {
-    if (!s?.timerEndsAt || s.state !== 'VOTING') return null;
-    return Math.max(0, Math.ceil((Date.parse(s.timerEndsAt) - (Date.now() + offset.current)) / 1000));
-  }, [s?.timerEndsAt, s?.state, tick]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (remaining === null) return;
-    if (remaining === 0) {
-      void poll();
-      return;
-    }
-    const t = setTimeout(() => setTick((x) => x + 1), 1000);
-    return () => clearTimeout(t);
-  }, [remaining, poll]);
-
-  return { res, view, s, busy, notice, call, remaining };
+  return { res, view, s, busy, notice, call };
 }

@@ -37,8 +37,8 @@ export const CONSENSUS: Record<string, { label: string; appearance: 'success' | 
 };
 
 export const formatTokens = (n: number) => (n >= 1_000_000 ? `${n / 1_000_000}M` : `${Math.round(n / 1000)}k`);
-export const budgetOptions = SETTINGS.tokenBudgets.map((n) => ({ label: `≤ ${formatTokens(n)} tokens`, value: n }));
-export const iterationOptions = SETTINGS.iterationLimits.map((n) => ({ label: `${n} iteration${n === 1 ? '' : 's'}`, value: n }));
+export const budgetOptions = SETTINGS.tokenBudgets.map((n) => ({ label: formatTokens(n), value: n }));
+export const iterationOptions = SETTINGS.iterationLimits.map((n) => ({ label: String(n), value: n }));
 export const reviewerOptions = [
   { label: 'A person reviews the PR', value: 'human' },
   { label: 'Another agent reviews the PR', value: 'agent' },
@@ -71,7 +71,6 @@ export const pillSelected = xcss({
   ':hover': { backgroundColor: 'color.background.selected.hovered' },
 });
 export const shareBox = xcss({ width: '120px' });
-export const fieldBox = xcss({ width: '200px' });
 
 export const paramsFrom = (v: Partial<Vote> | null | undefined, fallbackOption: Option | null = null): Params => ({
   option: (v?.option as Option | undefined) ?? fallbackOption,
@@ -99,10 +98,16 @@ export const payloadOf = (p: Params) =>
       };
 
 /** Why agent or hybrid parameters cannot be submitted yet, checked again on the server. */
-export const blockerOf = (p: Params, lanes: LaneRef[], readiness: GuardReadiness): { field: 'lane' | 'reviewer'; text: string } | null => {
+export const blockerOf = (
+  p: Params,
+  lanes: LaneRef[],
+  readiness: GuardReadiness,
+  /** A vote may skip the lane; a decision may not. */
+  laneOptional = false,
+): { field: 'lane' | 'reviewer'; text: string } | null => {
   if (p.option !== 'agent' && p.option !== 'hybrid') return null;
   const lane = lanes.find((l) => l.key === p.lane) ?? null;
-  if (lanes.length > 0 && !lane) return { field: 'lane', text: 'Pick a lane.' };
+  if (lanes.length > 0 && !lane && !laneOptional) return { field: 'lane', text: 'Pick a lane.' };
   const g = laneGuard({ option: p.option, lane, reviewer: p.reviewer, readiness });
   return g.ok ? null : { field: 'reviewer', text: g.reason };
 };
