@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, isApplicable, scoreIssue } from '../../src/aifit/engi
 import type { StoredResult } from '../../src/aifit/engine/types';
 import type { DecisionProperty } from '../../src/poker/domain/property';
 import type { Group } from '../../src/rovo/format';
-import { GROUP_ORDER, isListed, nextStep, sortRows, topGap } from '../../src/project/domain';
+import { GROUP_ORDER, isListed, nextStep, showIntro, sortRows, topGap } from '../../src/project/domain';
 import { toRow } from '../../src/project/resolvers';
 import * as F from '../aifit/fixtures';
 
@@ -121,5 +121,16 @@ describe('toRow carries the next step and the top gap', () => {
     const row = toRow({ id: '1', key: 'KAN-1', properties: { 'next.aifit.result': tp14 } });
     expect(row.next).toBe(`Fix ${tp14.gaps.length} gaps`);
     expect(row.topGap).toEqual(topGap(tp14));
+  });
+});
+
+describe('showIntro', () => {
+  it('is open until the person hides it', () => {
+    expect(showIntro(false, 5)).toBe(true);
+    expect(showIntro(true, 5)).toBe(false);
+  });
+
+  it('stays open on an empty board, even when hidden', () => {
+    expect(showIntro(true, 0)).toBe(true);
   });
 });

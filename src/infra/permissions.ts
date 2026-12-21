@@ -10,3 +10,13 @@ export const canEditIssue = (issueId: string): Promise<boolean> =>
     .myPermissions(issueId, ['EDIT_ISSUES'])
     .then((p) => p.EDIT_ISSUES === true)
     .catch(() => false);
+
+/** Whether the current user administers the project (or Jira). A failed check reads as "no". */
+export const canAdministerProject = async (projectKey: string): Promise<boolean> => {
+  try {
+    if (await jira.hasProjectPermission(projectKey, 'ADMINISTER_PROJECTS')) return true;
+    return await jira.hasGlobalPermission('ADMINISTER');
+  } catch {
+    return false;
+  }
+};

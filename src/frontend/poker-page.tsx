@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import ForgeReconciler, { Box, Button, Inline, SectionMessage, Spinner, Stack, Tab, TabList, TabPanel, Tabs, Text, xcss } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import type { ProjectView } from '../project/resolvers';
+import type { IntroView } from '../project/intro';
+import { showIntro } from '../project/domain';
+import { BoardIntro } from './components/AppIntro';
 import { AgentBoard } from './components/AgentBoard';
 import { WorkItems } from './components/WorkItems';
 
@@ -15,6 +18,23 @@ const App = () => {
   const [tab, setTab] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Null until loaded or when it failed: the board then shows without the introduction.
+  const [intro, setIntro] = useState<IntroView | null>(null);
+
+  const loadIntro = useCallback(async () => {
+    try {
+      const r = (await invoke('project.intro')) as Envelope<IntroView>;
+      setIntro(r.ok ? r.data : null);
+    } catch {
+      setIntro(null);
+    }
+  }, []);
+
+  const setHidden = (hidden: boolean) => {
+    if (intro) setIntro({ ...intro, hidden });
+    // Best effort: the choice still holds on this page if it couldn't be saved.
+    void invoke('project.setIntroHidden', { hidden }).catch(() => undefined);
+  };
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -29,7 +49,14 @@ const App = () => {
 
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadIntro();
+  }, [load, loadIntro]);
+
+  const demoCreated = () => {
+    void loadIntro();
+    // Scoring runs in the background; by then most demo items have a score.
+    setTimeout(() => void load(), 5000);
+  };
 
   const scoreMissing = async () => {
     setBusy(true);
@@ -58,6 +85,7 @@ const App = () => {
   const unscored = rows.filter((r) => r.group === 'unscored' && r.scoredType).length;
   const stale = rows.filter((r) => r.stale).length;
   const toScore = unscored + stale;
+  const introOpen = intro !== null && showIntro(intro.hidden, rows.length);
 
   return (
     <Stack space="space.200">
@@ -67,6 +95,11 @@ const App = () => {
           Which open work items are ready to hand to an AI agent, what to fix first, and what the team decided in Task Poker.
         </Text>
         <Inline space="space.100">
+          {intro && !introOpen && (
+            <Button appearance="subtle" iconBefore="question-circle" onClick={() => setHidden(false)}>
+              How it works
+            </Button>
+          )}
           {toScore > 0 && (
             <Button onClick={() => void scoreMissing()} isDisabled={busy}>
               {unscored === 0 ? `Re-score ${stale} outdated` : stale === 0 ? `Score ${unscored} unscored` : `Score ${toScore} unscored or outdated`}
@@ -77,6 +110,10 @@ const App = () => {
           </Button>
         </Inline>
       </Inline>
+
+      {introOpen && (
+        <BoardIntro intro={intro} projectKey={res.data.projectKey} onHide={rows.length ? () => setHidden(true) : null} onDemoCreated={demoCreated} />
+      )}
 
       {notice && (
         <SectionMessage appearance="information">

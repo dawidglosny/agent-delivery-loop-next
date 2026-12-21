@@ -109,6 +109,15 @@ export const jira = {
     return Boolean(r.permissions?.[permission]?.havePermission);
   },
 
+  /** A project permission of the current user, such as ADMINISTER_PROJECTS. */
+  async hasProjectPermission(projectKey: string, permission: string): Promise<boolean> {
+    const r = await call<{ permissions: Record<string, { havePermission: boolean }> }>(
+      'user',
+      route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${permission}`,
+    );
+    return Boolean(r.permissions?.[permission]?.havePermission);
+  },
+
   listFields: () =>
     call<{ id: string; name: string; custom: boolean; schema?: { type?: string; custom?: string } }[]>('user', route`/rest/api/3/field`),
 

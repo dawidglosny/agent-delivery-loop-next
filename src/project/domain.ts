@@ -68,3 +68,11 @@ export function sortRows<T extends Sortable>(rows: T[]): T[] {
  * anyway (a decision is never hidden). A type AI-Fit skips would otherwise sit in "Not scored" for good.
  */
 export const isListed = (scoredType: boolean, decision: DecisionProperty | null): boolean => scoredType || decision !== null;
+
+/**
+ * Whether the board opens with its introduction. Open until the person hides it, and always open on a
+ * board with nothing on it yet, where it is the only thing that says what to do.
+ */
+export function showIntro(hidden: boolean, rowCount: number): boolean {
+  return !hidden || rowCount === 0;
+}

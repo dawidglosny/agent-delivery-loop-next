@@ -22,6 +22,7 @@ import type { CriterionId } from '../aifit/engine/types';
 import { CRITERION_NAME, rubricLabel } from '../aifit/copy';
 import { RUBRIC_CODE_VERSION } from '../aifit/engine/settings';
 import { LanesEditor } from './components/LanesEditor';
+import { LoopSteps } from './components/AppIntro';
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string; field?: string } };
 
@@ -179,7 +180,53 @@ const App = () => {
 
   return (
     <Stack space="space.300">
+      <Box xcss={section}>
+        <Stack space="space.200">
+          <Heading size="small">About Agent Delivery Loop</Heading>
+          <Text>
+            Helps software teams decide which Jira work items to hand to an AI coding agent, under which rules, and who signs off on
+            the result. It never runs code, holds repository credentials or merges anything. Everything it stores stays in work item
+            properties and Forge storage.
+          </Text>
+          <LoopSteps />
+          <Text color="color.text.subtle">
+            Teams work from Delegation board (Next) in each project's sidebar. Rovo users can ask the Delegation advisor (Next) agent
+            what to delegate. To see the whole loop on sample data, create demo work items below.
+          </Text>
+        </Stack>
+      </Box>
+
+      <Box xcss={section}>
+        <Stack space="space.200">
+          <Heading size="small">Demo work items</Heading>
+          <Text>
+            Creates six labelled work items (label demo-adl) that cover every band: agent-ready, ready with gaps, capped by risk,
+            not ready and blocked. Use them to try AI-Fit, Task Poker, the agent brief and the Delegation advisor agent. Project admins can also create them from the board.
+          </Text>
+          <Inline space="space.100" alignBlock="end">
+            <Stack space="space.050">
+              <Label labelFor="demo-project">Project</Label>
+              <Select
+                inputId="demo-project"
+                options={projectOptions}
+                value={projectOptions.find((o) => o.value === demoProject)}
+                onChange={(o: { value: string }) => setDemoProject(o.value)}
+              />
+            </Stack>
+            <Button onClick={() => void createDemo()} isDisabled={busy || !demoProject}>
+              Create demo work items
+            </Button>
+          </Inline>
+          {demo && (
+            <SectionMessage appearance={demo.ok ? 'success' : 'error'}>
+              <Text>{demo.text}</Text>
+            </SectionMessage>
+          )}
+        </Stack>
+      </Box>
+
       <Stack space="space.050">
+        <Heading size="medium">Scoring and lanes</Heading>
         <Text color="color.text.subtle">
           {`How AI-Fit scores work item readiness for AI agents. Rubric ${rubric(view.settings.rubricVersion)}. Changing scoring fields starts a new version.`}
         </Text>
@@ -314,35 +361,6 @@ const App = () => {
           Discard changes
         </Button>
       </Inline>
-
-      <Box xcss={section}>
-        <Stack space="space.200">
-          <Heading size="small">Demo work items</Heading>
-          <Text>
-            Creates six labelled work items (label demo-adl) that cover every band: agent-ready, ready with gaps, capped by risk,
-            not ready and blocked. Use them to try AI-Fit, Task Poker and the Delegation advisor agent.
-          </Text>
-          <Inline space="space.100" alignBlock="end">
-            <Stack space="space.050">
-              <Label labelFor="demo-project">Project</Label>
-              <Select
-                inputId="demo-project"
-                options={projectOptions}
-                value={projectOptions.find((o) => o.value === demoProject)}
-                onChange={(o: { value: string }) => setDemoProject(o.value)}
-              />
-            </Stack>
-            <Button onClick={() => void createDemo()} isDisabled={busy || !demoProject}>
-              Create demo work items
-            </Button>
-          </Inline>
-          {demo && (
-            <SectionMessage appearance={demo.ok ? 'success' : 'error'}>
-              <Text>{demo.text}</Text>
-            </SectionMessage>
-          )}
-        </Stack>
-      </Box>
 
       <Box xcss={section}>
         <Stack space="space.200">

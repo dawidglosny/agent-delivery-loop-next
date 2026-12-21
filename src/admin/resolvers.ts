@@ -4,10 +4,9 @@ import type Resolver from '@forge/resolver';
 import { coerceLane } from '../aifit/engine/lanes';
 import { nextSettings, validateSettings } from '../aifit/engine/settings';
 import type { CriterionId, Settings } from '../aifit/engine/types';
-import { enqueue } from '../aifit/jobs';
 import { jira, JiraError } from '../infra/jira';
 import { loadSettings, saveSettings, takeRateLimit, hashAccount } from '../infra/store';
-import { DEMO_ITEMS, pickType } from './demo';
+import { createDemoItems, PROJECT_KEY } from './demo-service';
 
 type Ctx = { accountId?: string };
 const fail = (code: string, message: string, field?: string) => ({ ok: false as const, error: { code, message, ...(field ? { field } : {}) } });
@@ -119,37 +118,14 @@ export function registerAdminResolvers(resolver: Resolver) {
     'admin.createDemo',
     guarded<{ projectKey?: unknown }>('admin.createDemo', async (p, ctx) => {
       const key = typeof p.projectKey === 'string' ? p.projectKey : '';
-      if (!/^[A-Z][A-Z0-9_]{0,9}$/.test(key)) return fail('VALIDATION', 'Pick a project.', 'projectKey');
+      if (!PROJECT_KEY.test(key)) return fail('VALIDATION', 'Pick a project.', 'projectKey');
       if (!(await takeRateLimit(`adl:demo:${key}:${hashAccount(ctx.accountId ?? '')}`, 60_000))) {
         return fail('RATE_LIMITED', 'Demo work items were just created. Wait a minute.');
       }
-      const types = (await jira.projectIssueTypes(key)).filter((t) => !t.subtask).map((t) => t.name);
-      const created = new Map<string, { id: string; key: string }>();
-      for (const item of DEMO_ITEMS) {
-        const type = pickType(item.type, types);
-        if (!type) return fail('VALIDATION', 'This project has no Story, Task or Bug work item type.', 'projectKey');
-        const issue = await jira.createIssue('user', {
-          project: { key },
-          issuetype: { name: type },
-          summary: item.summary,
-          description: item.description,
-          labels: item.labels,
-        });
-        created.set(item.ref, issue);
-        if (item.designUrl) await jira.addRemoteLink('user', issue.id, item.designUrl, 'Design');
-      }
-      for (const item of DEMO_ITEMS) {
-        for (const ref of item.blockedBy ?? []) {
-          const blocker = created.get(ref);
-          const blocked = created.get(item.ref);
-          // POST /issueLink: the inwardIssue takes the outward description ("blocks").
-          if (blocker && blocked) await jira.createIssueLink('user', 'Blocks', blocker.key, blocked.key).catch(() => undefined);
-        }
-      }
-      // Score them now so the board and JQL show results right away.
-      await enqueue([...created.values()].map((i) => ({ kind: 'rescore' as const, issueId: i.id })));
-      log({ fn: 'admin.createDemo', code: 'OK', count: created.size });
-      return { ok: true as const, data: { keys: [...created.values()].map((i) => i.key) } };
+      const r = await createDemoItems(key);
+      if (!r.ok) return fail('VALIDATION', 'This project has no Story, Task or Bug work item type.', 'projectKey');
+      log({ fn: 'admin.createDemo', code: 'OK', count: r.keys.length });
+      return { ok: true as const, data: { keys: r.keys } };
     }),
   );
 }

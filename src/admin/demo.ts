@@ -30,6 +30,9 @@ export type DemoItem = {
   expectCapped?: boolean;
 };
 
+/** Every demo work item carries it, so they are easy to find and to remove. */
+export const DEMO_LABEL = 'demo-adl';
+
 const SPEC = 'https://developer.atlassian.com/platform/forge/';
 
 export const DEMO_ITEMS: DemoItem[] = [
@@ -37,7 +40,7 @@ export const DEMO_ITEMS: DemoItem[] = [
     ref: 'retry',
     type: 'Task',
     summary: 'Retry the nightly export when the storage API returns 503',
-    labels: ['demo-adl'],
+    labels: [DEMO_LABEL],
     expect: 'agent',
     description: doc(
       p(
@@ -59,7 +62,7 @@ export const DEMO_ITEMS: DemoItem[] = [
     ref: 'signup',
     type: 'Story',
     summary: 'Create user registration form',
-    labels: ['demo-adl'],
+    labels: [DEMO_LABEL],
     expect: 'hybrid',
     description: doc(
       p(
@@ -75,7 +78,7 @@ export const DEMO_ITEMS: DemoItem[] = [
     ref: 'payments',
     type: 'Story',
     summary: 'Migrate card payments and stored tokens to the new payment provider',
-    labels: ['demo-adl'],
+    labels: [DEMO_LABEL],
     expect: 'hybrid',
     expectCapped: true,
     description: doc(
@@ -97,7 +100,7 @@ export const DEMO_ITEMS: DemoItem[] = [
     ref: 'perf',
     type: 'Task',
     summary: 'Improve dashboard performance',
-    labels: ['demo-adl'],
+    labels: [DEMO_LABEL],
     expect: 'human',
     description: doc(p('The dashboard feels slow. Make it faster. Not sure which part is slow yet, maybe the charts?')),
   },
@@ -105,7 +108,7 @@ export const DEMO_ITEMS: DemoItem[] = [
     ref: 'csv',
     type: 'Story',
     summary: 'Export the usage report as CSV',
-    labels: ['demo-adl'],
+    labels: [DEMO_LABEL],
     blockedBy: ['retry'],
     expect: 'agent',
     description: doc(
@@ -127,7 +130,7 @@ export const DEMO_ITEMS: DemoItem[] = [
     ref: 'typo',
     type: 'Bug',
     summary: 'Fix the wrong currency symbol on the pricing page footer',
-    labels: ['demo-adl'],
+    labels: [DEMO_LABEL],
     expect: 'agent',
     description: doc(
       p(
