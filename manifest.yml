@@ -20,6 +20,7 @@ modules:
       resolver:
         function: resolver
       title: AI-Fit (Next)
+      icon: resource:icons;adl-logo.svg
       label: AI-Fit
       description: Work item readiness for AI agents
       dynamicProperties:
@@ -30,6 +31,7 @@ modules:
       resolver:
         function: resolver
       title: Task Poker (Next)
+      icon: resource:icons;adl-logo.svg
       label: Task Poker
       description: Decide how this work gets delivered
       dynamicProperties:
@@ -42,6 +44,7 @@ modules:
       resolver:
         function: resolver
       title: Delegation board (Next)
+      icon: resource:icons;adl-logo.svg
 
   jira:adminPage:
     - key: app-admin
@@ -50,6 +53,7 @@ modules:
       resolver:
         function: resolver
       title: Agent Delivery Loop settings (Next)
+      icon: resource:icons;adl-logo.svg
 
   jira:entityProperty:
     - key: ai-fit-result-index
@@ -113,6 +117,7 @@ modules:
   rovo:agent:
     - key: delegation-advisor
       name: Delegation advisor (Next)
+      icon: resource:icons;adl-logo.svg
       description: Tells your team which Jira work items are ready to hand to an AI
         agent and what to fix first.
       prompt: >
@@ -263,6 +268,8 @@ resources:
     path: src/frontend/poker-page.tsx
   - key: admin-ui
     path: src/frontend/admin.tsx
+  - key: icons
+    path: static/icons
 
 permissions:
   scopes:

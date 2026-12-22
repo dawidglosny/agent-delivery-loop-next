@@ -1,3 +1,5 @@
+<img src="static/icons/adl-logo.svg" alt="Agent Delivery Loop logo" width="64" height="64">
+
 # Agent Delivery Loop — Next
 
 A Forge app for Jira Cloud that helps a software team decide **which work items to hand to an AI coding agent, how, and who signs off on the result**. Jira stays the policy layer: the app never runs code, holds repository credentials or merges anything.
