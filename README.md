@@ -31,7 +31,7 @@ Module titles end in "(Next)" and everything the app stores is namespaced (`next
    - Files outside the lane's kind are flagged.
 6. **Review sign-off.** Another person with edit permission (never the one who recorded the run) can *Approve* or *Request changes* on the latest completed run. A newer run or a re-decide makes the verdict out of date. A reviewed run is never rewritten: saving it again records a new run, so the verdict goes out of date. A verdict never changes the work item's status. Runs and verdicts are kept in the app's own storage; the work item properties are only their search index (see Security).
 7. **The board** (project → *Delegation board (Next)*).
-   - An introduction explains the loop in four steps. Its steps start expanded on a person's first visit and on an empty board, collapsed after that, and it can be hidden. A project admin can create the six demo work items from it.
+   - An introduction explains the loop in four steps. Its steps start expanded on a person's first visit and on an empty board, collapsed after that, and it can be hidden. A project admin can create the ten demo work items from it.
    - *Work items* groups open items into *Ready for an agent*, *Quick wins*, *Needs refinement*, *Human-led*, *In delivery* and *Not scored*, with score, gaps, the decision, the last run and its review. A quick win is *Ready with gaps* with at most 2 gaps. *In delivery* is decided agent or hybrid work already handed off; the *Agent work* tab follows it from there.
    - *Agent work* shows decided agent and hybrid work as a read-only state machine by lane: *To hand off → Dispatched → In review → Landed / Rework*, plus *Needs attention*. Each card says why it is there, and columns that are empty everywhere are hidden. A Landed card that was done without a review sign-off is tagged *Not reviewed*.
 8. **Outcomes.** Delivery is tracked per work item from Jira status changes. *How past delegations went* on the *Work items* tab shows first-time-right rates by option and AI-Fit band; each lane's track record is on *Agent work* and in the Task Poker reveal. Rework is a reopen after Done, or changes requested in review, counted once per item.
@@ -78,13 +78,13 @@ nextTpDecidedAt >= -7d
 ## Install
 
 1. A site admin opens the **[installation link](https://developer.atlassian.com/console/install/b0634558-d5ca-4796-baff-1626e0caea74?signature=AYABeCbABp38%2BMMj9bSsA9bjwzYAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBQpnastQwU%2FFGNOaTJWsNMQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDJEIfFptjUDDSFQEIAIBEIA7UGhgg7MmQaguaF7aSkdHs9tjWTz4%2B5aC2yYI73W%2FZmdpFrea1ChRWTi6QeyC%2FEkFH7zWTPXXsdQDj%2BMAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgEmKDvQJmgwPjeERzuxRbkZAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMctNLpjsC4%2FYk9bd6AgEQgDv%2Bo1Pxa5D6rcomRnwIwnfgpSsvVb%2BFw07IVNzUv3Gskx1uaFnkg2lJz96L5ujdZ1zQjwb3bP8Sc9pA2gAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEATFFEdp4JhZKGyEHSXjb0pQAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAytJwI1P7Jv8oen%2F0UCARCAO9K7p1vMRsgrgeLL1ll39NZZkNyR89%2Ba2wHHU0R%2FnSGkCgpuxixONz71vpy6nkfSnpvN7e%2BnrHrXhTI3AgAAAAAMAAAQAAAAAAAAAAAAAAAAAPbCnVhjKnbmGYBCuT%2F8ddD%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKqypRXkFQTKVVaYRfB4uegL1%2B8k1JEyBjR4FuNyzYVVfqnEVzrtObG6IOZj4Jjo4JR6X1T7O9oABWxwTEDiEc2QtA%3D&product=jira)**, picks the Jira Cloud site and approves the permissions. (To run your own build instead, see [Develop](#develop).)
-2. As a Jira admin, open **Settings (gear) → Apps → Agent Delivery Loop settings (Next)**, choose a project in *Demo data* and click **Create demo work items** (a project admin can also click **Create 6 demo work items** in the board's introduction). This creates six work items labelled `demo-adl`, scores them in the background (a few seconds) and links one as blocked by another.
+2. As a Jira admin, open **Settings (gear) → Apps → Agent Delivery Loop settings (Next)**, choose a project in *Demo data* and click **Create demo work items** (a project admin can also click **Create 10 demo work items** in the board's introduction). This creates ten work items labelled `demo-adl`, scores them in the background (a few seconds) and links one as blocked by another.
 
 The app needs a Jira Software project (company-managed or team-managed). It works without changing any settings.
 
 ## Testing instructions (about 15 minutes)
 
-**1. Delegation board.** Open the demo project and choose **Delegation board (Next)** in the project sidebar (under *Apps* on team-managed projects). You should see the six demo items in groups; use the group buttons to filter. "Score N unscored" scores existing work items that have never been scored.
+**1. Delegation board.** Open the demo project and choose **Delegation board (Next)** in the project sidebar (under *Apps* on team-managed projects). You should see the ten demo items in groups; use the group buttons to filter. "Score N unscored" scores existing work items that have never been scored.
 
 Expected bands for the demo items (default settings: Agent-ready ≥ 80, Ready with gaps 60–79):
 
@@ -96,6 +96,10 @@ Expected bands for the demo items (default settings: Agent-ready ≥ 80, Ready w
 | Improve dashboard performance | Not ready | Vague, large, no criteria |
 | Export the usage report as CSV | Agent-ready | Linked as blocked by the retry work item; the Dependencies criterion shows it |
 | Fix the wrong currency symbol on the pricing page footer | Agent-ready | Small, precise bug fix |
+| Retry failed webhook deliveries with exponential backoff | Agent-ready | Clear criteria and scope; the item the demo video takes through the whole loop |
+| Add a password strength meter to the sign-up form | Ready with gaps | No acceptance criteria, no design link; names one UI file, so it fits a UI lane |
+| Document the export API rate limits in the developer guide | Agent-ready | Names only a documentation file: a clear fit for the Docs lane |
+| Add unit tests for invoice total rounding | Agent-ready | Names only a test file: a clear fit for the Tests lane |
 
 **2. AI-Fit panel.** Open *Create user registration form*. In the work item's context area open **AI-Fit (Next)**: it shows the score, the five criteria and the gaps with a projected score.
 - Click **Add criteria**, replace the `<…>` placeholders with real text (for example `- Given a new email, when I submit, then an account is created`) and save. The description gets an *Acceptance criteria* section and the score goes up.

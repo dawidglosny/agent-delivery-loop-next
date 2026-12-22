@@ -50,7 +50,7 @@ The app edits a work item only when a user asks it to, and these actions run wit
 - **Add criteria** appends acceptance criteria to the description.
 - **Link design** adds a remote link.
 - **Add to work item** posts the agent brief as a comment.
-- **Create demo work items** (Jira admins, in the app's settings) and **Create 6 demo work items** (project admins, in the board's introduction) create six example items labelled `demo-adl`.
+- **Create demo work items** (Jira admins, in the app's settings) and **Create 10 demo work items** (project admins, in the board's introduction) create ten example items labelled `demo-adl`.
 
 ## Retention and deletion
 

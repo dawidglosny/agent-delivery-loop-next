@@ -5,7 +5,7 @@ import { createDemoItems, demoJql, PROJECT_KEY } from '../admin/demo-service';
 import { jira, JiraError } from '../infra/jira';
 import { canAdministerProject } from '../infra/permissions';
 import { hashAccount, takeRateLimit } from '../infra/store';
-import { readIntroState, type IntroState } from './domain';
+import { DEMO_COUNT_LIMIT, readIntroState, type IntroState } from './domain';
 
 type Ctx = { accountId?: string; extension?: { project?: { key?: string } } };
 
@@ -22,7 +22,6 @@ export type IntroView = {
   demoJql: string;
 };
 
-const DEMO_COUNT_LIMIT = 10;
 const introKey = (accountId: string) => `adl:intro:${hashAccount(accountId)}`;
 
 const fail = (code: string, message: string) => ({ ok: false as const, error: { code, message } });

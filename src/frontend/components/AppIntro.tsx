@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Box, Button, Heading, Inline, Link, SectionMessage, Stack, Text, xcss } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import type { IntroView } from '../../project/intro';
+import { DEMO_COUNT_LIMIT } from '../../project/domain';
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 
@@ -145,7 +146,7 @@ export const BoardIntro = ({
   };
 
   const hasDemo = intro.demoCount > 0;
-  const count = intro.demoCount >= 10 ? '10 or more' : String(intro.demoCount);
+  const count = intro.demoCount >= DEMO_COUNT_LIMIT ? `${DEMO_COUNT_LIMIT} or more` : String(intro.demoCount);
 
   return (
     <Box xcss={frame}>
@@ -182,7 +183,7 @@ export const BoardIntro = ({
                   </Text>
                 ) : (
                   <Text>
-                    {`Six work items labelled demo-adl, one for each outcome: ready for an agent, ready with gaps, capped by risk, not ready and blocked. They are created in ${projectKey} as you and scored in the background.`}
+                    {`Ten work items labelled demo-adl: ready for an agent, ready with gaps, capped by risk, not ready and blocked, plus clear fits for the Tests and Docs lanes. They are created in ${projectKey} as you and scored in the background.`}
                   </Text>
                 )}
                 {!intro.canCreateDemo && !hasDemo && (
@@ -194,7 +195,7 @@ export const BoardIntro = ({
             </Box>
             {intro.canCreateDemo && !hasDemo && (
               <Button appearance="primary" onClick={() => void create()} isDisabled={busy}>
-                {`Create 6 demo work items in ${projectKey}`}
+                {`Create 10 demo work items in ${projectKey}`}
               </Button>
             )}
           </Inline>

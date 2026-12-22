@@ -73,6 +73,9 @@ export const isListed = (scoredType: boolean, decision: DecisionProperty | null)
  * Whether the board opens with its introduction. Open until the person hides it, and always open on a
  * board with nothing on it yet, where it is the only thing that says what to do.
  */
+/** The board counts demo work items up to this many (there are ten). */
+export const DEMO_COUNT_LIMIT = 20;
+
 export function showIntro(hidden: boolean, rowCount: number): boolean {
   return !hidden || rowCount === 0;
 }

@@ -144,6 +144,88 @@ export const DEMO_ITEMS: DemoItem[] = [
       ul('Translating the footer text'),
     ),
   },
+  {
+    ref: 'webhook',
+    type: 'Task',
+    summary: 'Retry failed webhook deliveries with exponential backoff',
+    labels: [DEMO_LABEL],
+    expect: 'agent',
+    description: doc(
+      p(
+        'Webhook deliveries fail for good when the receiving endpoint returns a 503 or times out once. Add retries with exponential ' +
+          'backoff so a short outage at the receiver does not drop events. The sender lives in services/webhooks/sender.ts and uses the shared HTTP client.',
+      ),
+      linkP('Reference: ', SPEC),
+      h('Acceptance criteria'),
+      ul(
+        'A 503 or a timeout is retried up to 5 times with exponential backoff starting at 1 second',
+        'After the last failure the delivery is marked as failed and logged with the event id',
+        '4xx responses are not retried',
+      ),
+      h('Out of scope'),
+      ul('Changing the webhook payload format'),
+    ),
+  },
+  {
+    ref: 'meter',
+    type: 'Story',
+    summary: 'Add a password strength meter to the sign-up form',
+    labels: [DEMO_LABEL],
+    expect: 'hybrid',
+    description: doc(
+      p(
+        'Show a password strength meter under the password field of the sign-up form, so people pick a stronger password before ' +
+          'they submit. Reuse the meter component from the design system so it matches the rest of the app. The form lives in web/signup/SignupForm.tsx.',
+      ),
+      p('Strength levels: weak, fair, strong, based on length and character variety.'),
+      linkP('Reference: ', SPEC),
+      p('Out of scope: server-side password policy changes.'),
+    ),
+  },
+  {
+    ref: 'docs',
+    type: 'Task',
+    summary: 'Document the export API rate limits in the developer guide',
+    labels: [DEMO_LABEL],
+    expect: 'agent',
+    description: doc(
+      p(
+        'The developer guide does not say how many export requests a client may send. Add a Rate limits section to ' +
+          'docs/developer-guide/export.md with the per-minute limit, the 429 response and the Retry-After header.',
+      ),
+      linkP('Reference: ', SPEC),
+      h('Acceptance criteria'),
+      ul(
+        'The guide has a Rate limits section with the limit of 60 requests per minute',
+        'It shows an example 429 response with the Retry-After header',
+        'The section links from the guide table of contents',
+      ),
+      h('Out of scope'),
+      ul('Changing the limits themselves'),
+    ),
+  },
+  {
+    ref: 'tests',
+    type: 'Task',
+    summary: 'Add unit tests for invoice total rounding',
+    labels: [DEMO_LABEL],
+    expect: 'agent',
+    description: doc(
+      p(
+        'Invoice totals are rounded by the billing totals module, but no test covers half-cent cases, so a refactor could change ' +
+          'totals silently. Add unit tests in test/billing/totals.test.ts; the module itself does not change.',
+      ),
+      linkP('Reference: ', SPEC),
+      h('Acceptance criteria'),
+      ul(
+        'Half-cent amounts round half to even, with at least 5 cases',
+        'Totals in three currencies with different minor units are covered',
+        'The tests run in the existing unit test job',
+      ),
+      h('Out of scope'),
+      ul('Changing the rounding rule'),
+    ),
+  },
 ];
 
 /** Pick the issue type for a demo item from what the project offers. */

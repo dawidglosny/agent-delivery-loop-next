@@ -200,8 +200,8 @@ const App = () => {
         <Stack space="space.200">
           <Heading size="small">Demo work items</Heading>
           <Text>
-            Creates six labelled work items (label demo-adl) that cover every band: agent-ready, ready with gaps, capped by risk,
-            not ready and blocked. Use them to try AI-Fit, Task Poker, the agent brief and the Delegation advisor agent. Project admins can also create them from the board.
+            Creates ten labelled work items (label demo-adl) that cover every band: agent-ready, ready with gaps, capped by risk,
+            not ready and blocked, plus clear fits for the Tests and Docs lanes. Use them to try AI-Fit, Task Poker, the agent brief and the Delegation advisor agent. Project admins can also create them from the board.
           </Text>
           <Inline space="space.100" alignBlock="end">
             <Stack space="space.050">
