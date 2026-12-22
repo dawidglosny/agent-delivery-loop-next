@@ -189,3 +189,7 @@ After an intended rubric change, bump `RUBRIC_CODE_VERSION` in `src/aifit/engine
 ## Privacy
 
 See [PRIVACY.md](PRIVACY.md) for what the app stores and how to remove it.
+
+## License
+
+[MIT](LICENSE)
