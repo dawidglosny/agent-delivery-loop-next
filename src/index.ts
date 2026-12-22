@@ -3,7 +3,8 @@ import Resolver from '@forge/resolver';
 import { RESULT_PROPERTY_KEY } from './aifit/inputs';
 import { registerAifitResolvers } from './aifit/resolvers';
 import { onIssueEvent as aifitOnIssueEvent } from './aifit/jobs';
-import { onIssueDeleted, registerPokerResolvers } from './poker/resolvers';
+import { registerPokerResolvers } from './poker/resolvers';
+import { cleanUpDeletedIssue } from './lifecycle/deleted';
 import { registerProjectResolvers } from './project/resolvers';
 import { registerIntroResolvers } from './project/intro';
 import { registerAdminResolvers } from './admin/resolvers';
@@ -73,8 +74,8 @@ export { jobsConsumer } from './aifit/jobs';
 
 export const onIssueEvent = async (event: { eventType?: string; issue?: { id?: string | number } }) => {
   if (event?.eventType === 'avi:jira:deleted:issue' && event.issue?.id !== undefined) {
-    await onIssueDeleted(String(event.issue.id));
-    console.log(JSON.stringify({ fn: 'onIssueEvent', eventType: event.eventType, code: 'POKER_SESSION_DELETED' }));
+    const r = await cleanUpDeletedIssue(String(event.issue.id));
+    console.log(JSON.stringify({ fn: 'onIssueEvent', eventType: event.eventType, code: 'ISSUE_DATA_DELETED', ...r }));
     return;
   }
   await aifitOnIssueEvent(event);

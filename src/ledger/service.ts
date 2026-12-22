@@ -35,6 +35,14 @@ export async function loadTrusted(kind: LedgerKind, issueId: string, as: As = 'u
   return v;
 }
 
+/**
+ * Removes the stored copies of a deleted work item (runs, verdicts, hand-off marker). Jira deletes the
+ * properties with the work item; without this the copies, with their account IDs, would stay until uninstall.
+ */
+export async function forgetIssue(issueId: string): Promise<void> {
+  await Promise.all(LEDGER_KINDS.map((k) => kvs.delete(ledgerKey(k, issueId))));
+}
+
 /** Saves the trusted copy, then the property (JQL index). A failed index write never fails the save. */
 export async function saveTrusted(kind: LedgerKind, issueId: string, value: unknown): Promise<void> {
   await kvs.set(ledgerKey(kind, issueId), value);

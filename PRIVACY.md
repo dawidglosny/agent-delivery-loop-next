@@ -30,7 +30,7 @@ Every property the app writes to a work item is listed here. All of them start w
 | Task Poker sessions: state, round, facilitator and participant **Atlassian account IDs** | To run a voting session | Until the session is cancelled or the work item is deleted |
 | Task Poker votes: voter **Atlassian account ID**, chosen option and parameters | To count and reveal votes | As above |
 | App settings: thresholds, weights, issue types, field choices, design domains and agent lanes (implementer, mode, kind, model, verification gates, scope) | To configure scoring and lanes | While the app is installed |
-| The app's own copy of agent runs, review verdicts and the hand-off marker (the same fields as `next.adl.runs`, `next.adl.reviews` and `next.adl.dispatch` above, including the **account IDs** of the people who recorded, reviewed or handed off), keyed by the work item ID | The trusted record: work item properties can be written by anyone with Edit permission, so the app reads this copy and keeps the properties only as the JQL index | While the app is installed |
+| The app's own copy of agent runs, review verdicts and the hand-off marker (the same fields as `next.adl.runs`, `next.adl.reviews` and `next.adl.dispatch` above, including the **account IDs** of the people who recorded, reviewed or handed off), keyed by the work item ID | The trusted record: work item properties can be written by anyone with Edit permission, so the app reads this copy and keeps the properties only as the JQL index | Until the work item is deleted |
 | Board introduction: whether a person hid it and has seen it, under a key made of a **hash** of the account ID (never the ID itself) | To show the introduction's steps expanded only on the first visit | While the app is installed |
 | Rate-limit marks: a key made of the work item or project and a **hash** of the account ID (never the ID itself), with the time of the last action | To stop repeated writes from one person in a few seconds | One hour |
 
@@ -55,7 +55,7 @@ The app edits a work item only when a user asks it to, and these actions run wit
 ## Retention and deletion
 
 - Data is kept while the app is installed.
-- Deleting a work item deletes its Task Poker session and votes. The app's copy of its runs, verdicts and hand-off marker stays until the app is uninstalled.
+- Deleting a work item deletes its Task Poker session and votes, and the app's copy of its runs, verdicts and hand-off marker.
 - "Cancel and clear decision" in Task Poker removes the decision property.
 - Uninstalling the app removes all Forge storage data, as the Forge platform does for every app.
 - Jira issue properties stay on the work item until the item is deleted.

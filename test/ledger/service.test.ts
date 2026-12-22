@@ -7,6 +7,7 @@ vi.mock('@forge/kvs', () => ({
   kvs: {
     get: async (k: string) => kv.map.get(k),
     set: async (k: string, v: unknown) => void kv.map.set(k, v),
+    delete: async (k: string) => void kv.map.delete(k),
   },
 }));
 vi.mock('../../src/infra/jira', () => {
@@ -31,7 +32,7 @@ vi.mock('../../src/infra/jira', () => {
   };
 });
 
-import { adoptLedger, loadTrusted, saveTrusted, trustSearch } from '../../src/ledger/service';
+import { adoptLedger, forgetIssue, loadTrusted, saveTrusted, trustSearch } from '../../src/ledger/service';
 import { loadRuns, saveRun } from '../../src/run/service';
 import { loadReviews, saveReview } from '../../src/review/service';
 
@@ -152,5 +153,14 @@ describe('ledger service', () => {
     expect(await adoptLedger()).toEqual({ adopted: 1, alreadyStored: 0, unreadable: 1, truncated: false });
     expect(kv.map.get('adl:dispatch:5')).toEqual(marker);
     expect(kv.map.has('adl:dispatch:6')).toBe(false);
+  });
+
+  it('forgetting a deleted work item removes its runs, verdicts and hand-off copies, and only its own', async () => {
+    await saveTrusted('runs', '1', runsProp(run()));
+    await saveTrusted('reviews', '1', { schemaVersion: 1, reviews: [] });
+    await saveTrusted('dispatch', '1', { schemaVersion: 1 });
+    await saveTrusted('runs', '2', runsProp(run()));
+    await forgetIssue('1');
+    expect([...kv.map.keys()]).toEqual(['adl:runs:2']);
   });
 });
