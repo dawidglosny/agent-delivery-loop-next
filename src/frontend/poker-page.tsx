@@ -3,7 +3,7 @@ import ForgeReconciler, { Box, Button, Inline, SectionMessage, Spinner, Stack, T
 import { invoke } from '@forge/bridge';
 import type { ProjectView } from '../project/resolvers';
 import type { IntroView } from '../project/intro';
-import { showIntro } from '../project/domain';
+import { showIntro, stepsOpen } from '../project/domain';
 import { BoardIntro } from './components/AppIntro';
 import { AgentBoard } from './components/AgentBoard';
 import { WorkItems } from './components/WorkItems';
@@ -25,6 +25,8 @@ const App = () => {
     try {
       const r = (await invoke('project.intro')) as Envelope<IntroView>;
       setIntro(r.ok ? r.data : null);
+      // Stored for the next visit only: this one keeps the steps as they opened.
+      if (r.ok && !r.data.seen) void invoke('project.markIntroSeen').catch(() => undefined);
     } catch {
       setIntro(null);
     }
@@ -112,7 +114,7 @@ const App = () => {
       </Inline>
 
       {introOpen && (
-        <BoardIntro intro={intro} projectKey={res.data.projectKey} onHide={rows.length ? () => setHidden(true) : null} onDemoCreated={demoCreated} />
+        <BoardIntro intro={intro} stepsOpenAtStart={stepsOpen(intro.seen, rows.length)} projectKey={res.data.projectKey} onHide={rows.length ? () => setHidden(true) : null} onDemoCreated={demoCreated} />
       )}
 
       {notice && (

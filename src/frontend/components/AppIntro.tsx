@@ -31,7 +31,6 @@ export const LOOP_STEPS = [
   },
 ] as const;
 
-const stepName = xcss({ width: '88px', minWidth: '88px' });
 const stepText = xcss({ minWidth: '0', flexGrow: '1' });
 const frame = xcss({
   borderColor: 'color.border',
@@ -40,45 +39,91 @@ const frame = xcss({
   borderRadius: 'border.radius.200',
   padding: 'space.200',
 });
-const demoBox = xcss({ backgroundColor: 'elevation.surface.sunken', borderRadius: 'border.radius', padding: 'space.200' });
+/** A group inside the introduction: a sunken panel, so the steps and the demo read as two blocks. */
+const group = xcss({ backgroundColor: 'elevation.surface.sunken', borderRadius: 'border.radius.200', padding: 'space.200' });
+/**
+ * One step: a raised box that grows to share the row. The starting width fits two per row on the board
+ * and one per row on a phone (UI Kit has no media queries).
+ */
+const stepBox = xcss({
+  backgroundColor: 'elevation.surface.raised',
+  boxShadow: 'elevation.shadow.raised',
+  borderRadius: 'border.radius',
+  padding: 'space.150',
+  flexGrow: '1',
+  width: '260px',
+});
 
-/** The loop as a list: the step's name on the left, what it does and where to find it on the right. */
+/** The loop as four step boxes, in order: what each step does and where it lives in Jira. */
 export const LoopSteps = () => (
-  <Stack space="space.150">
+  <Inline space="space.150" shouldWrap alignBlock="stretch">
     {LOOP_STEPS.map((s, i) => (
-      <Inline key={s.name} space="space.200" alignBlock="start">
-        <Box xcss={stepName}>
-          <Text weight="bold">{`${i + 1}. ${s.name}`}</Text>
-        </Box>
-        <Box xcss={stepText}>
-          <Stack space="space.025">
-            <Text>{s.what}</Text>
-            <Text size="small" color="color.text.subtle">
-              {s.where}
-            </Text>
-          </Stack>
-        </Box>
-      </Inline>
+      <Box key={s.name} xcss={stepBox}>
+        <Stack space="space.100">
+          <Text as="span" weight="bold">{`${i + 1}. ${s.name}`}</Text>
+          <Text as="span">{s.what}</Text>
+          <Text as="span" size="small" color="color.text.subtle">
+            {s.where}
+          </Text>
+        </Stack>
+      </Box>
     ))}
-  </Stack>
+  </Inline>
 );
+
+/** A titled group of the introduction; with `toggle`, its content opens and closes under the title. */
+const Group = ({
+  title,
+  toggle,
+  children,
+}: {
+  title: string;
+  toggle?: { open: boolean; onToggle: () => void; summary: string };
+  children: React.ReactNode;
+}) => (
+  <Box xcss={group}>
+    <Stack space="space.150">
+      <Inline spread="space-between" alignBlock="center" space="space.100">
+        <Heading size="xsmall">{title}</Heading>
+        {toggle && (
+          <Button appearance="subtle" spacing="compact" onClick={toggle.onToggle}>
+            {toggle.open ? 'Hide steps' : 'Show steps'}
+          </Button>
+        )}
+      </Inline>
+      {toggle && !toggle.open ? (
+        <Text as="span" color="color.text.subtle">
+          {toggle.summary}
+        </Text>
+      ) : (
+        children
+      )}
+    </Stack>
+  </Box>
+);
+
+const STEPS_SUMMARY = LOOP_STEPS.map((s) => s.name).join(' → ');
 
 const searchHref = (jql: string) => `/issues/?jql=${encodeURIComponent(jql)}`;
 
 /** The board's introduction: what the app does, the loop, and demo work items to try it on. */
 export const BoardIntro = ({
   intro,
+  stepsOpenAtStart,
   projectKey,
   onHide,
   onDemoCreated,
 }: {
   intro: IntroView;
+  /** Steps expanded when the board opens: first visit or an empty board. */
+  stepsOpenAtStart: boolean;
   projectKey: string;
   /** Null: the board is empty, so the introduction stays (it is the only thing that says what to do). */
   onHide: (() => void) | null;
   onDemoCreated: () => void;
 }) => {
   const [busy, setBusy] = useState(false);
+  const [steps, setSteps] = useState(stepsOpenAtStart);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   const create = async () => {
@@ -120,13 +165,14 @@ export const BoardIntro = ({
           )}
         </Inline>
 
-        <LoopSteps />
+        <Group title="How it works" toggle={{ open: steps, onToggle: () => setSteps(!steps), summary: STEPS_SUMMARY }}>
+          <LoopSteps />
+        </Group>
 
-        <Box xcss={demoBox}>
+        <Group title="Try it on demo work items">
           <Inline spread="space-between" alignBlock="center" space="space.200" shouldWrap>
             <Box xcss={stepText}>
               <Stack space="space.050">
-                <Text weight="bold">Try it on demo work items</Text>
                 {hasDemo ? (
                   <Text>
                     {`${projectKey} has ${count} demo ${intro.demoCount === 1 ? 'work item' : 'work items'}. Open one and look at its AI-Fit and Task Poker panels. `}
@@ -152,7 +198,7 @@ export const BoardIntro = ({
               </Button>
             )}
           </Inline>
-        </Box>
+        </Group>
 
         {result && (
           <SectionMessage appearance={result.ok ? 'success' : 'error'}>

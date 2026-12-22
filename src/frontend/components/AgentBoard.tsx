@@ -38,25 +38,32 @@ const Tile = ({ label, value, detail }: { label: string; value: number; detail: 
 );
 
 /**
- * Only the warnings (tags with `explain`), with their reason readable without a mouse. The run and review state is
- * already in the Next step cell, and unverified data has one banner for the whole tab.
+ * Only the warnings (tags with `explain`). Their reasons are long, so they open under a "Why" button: a button,
+ * unlike a tooltip, can be reached from the keyboard. The run and review state is already in the Next step cell,
+ * and unverified data has one banner for the whole tab.
  */
 const Tags = ({ c }: { c: Card }) => {
+  const [open, setOpen] = useState(false);
   const tags = c.tags.filter((t) => t.explain && t.label !== UNVERIFIED_TAG);
   if (!tags.length) return null;
+  const why = tags.filter((t) => t.tooltip);
   return (
     <Stack space="space.050">
-      <Inline space="space.050" shouldWrap>
+      <Inline space="space.050" alignBlock="center" shouldWrap>
         {tags.map((t) => (
           <Lozenge key={t.label} appearance={t.appearance}>
             {t.label}
           </Lozenge>
         ))}
+        {why.length > 0 && (
+          <Button appearance="subtle" spacing="compact" onClick={() => setOpen(!open)}>
+            {open ? 'Hide why' : 'Why'}
+          </Button>
+        )}
       </Inline>
-      {tags
-        .filter((t) => t.tooltip)
-        .map((t) => (
-          <Text key={`why-${t.label}`} size="small" color="color.text.subtle">
+      {open &&
+        why.map((t) => (
+          <Text key={`why-${t.label}`} as="span" size="small" color="color.text.subtle">
             {`${t.label.replace(/\?$/, '')}: ${t.tooltip}`}
           </Text>
         ))}
@@ -65,24 +72,21 @@ const Tags = ({ c }: { c: Card }) => {
 };
 
 const ItemCell = ({ c }: { c: Card }) => (
-  <Stack space="space.050">
-    <Stack space="space.0">
+  <Stack space="space.075">
+    <Stack space="space.025">
       <Link href={`/browse/${c.key}`}>{c.key}</Link>
-      <Text>{c.summary}</Text>
+      <Text as="span">{c.summary}</Text>
     </Stack>
     <Tags c={c} />
   </Stack>
 );
 
+/** Always in the same order: the state, the next step, then why. */
 const NextCell = ({ c }: { c: Card }) => (
-  <Stack space="space.050">
-    {c.next && (
-      <Inline space="space.075" alignBlock="center" shouldWrap>
-        <Lozenge appearance={STATE_APPEARANCE[c.column]}>{COLUMN_LABEL[c.column]}</Lozenge>
-        <Text as="span" weight="medium">{c.next}</Text>
-      </Inline>
-    )}
-    <Text size="small" color="color.text.subtle">
+  <Stack space="space.050" alignInline="start">
+    <Lozenge appearance={STATE_APPEARANCE[c.column]}>{COLUMN_LABEL[c.column]}</Lozenge>
+    {c.next && <Text as="span">{c.next}</Text>}
+    <Text as="span" size="small" color="color.text.subtle">
       {c.reason}
     </Text>
   </Stack>

@@ -5,12 +5,15 @@ import { createDemoItems, demoJql, PROJECT_KEY } from '../admin/demo-service';
 import { jira, JiraError } from '../infra/jira';
 import { canAdministerProject } from '../infra/permissions';
 import { hashAccount, takeRateLimit } from '../infra/store';
+import { readIntroState, type IntroState } from './domain';
 
 type Ctx = { accountId?: string; extension?: { project?: { key?: string } } };
 
 export type IntroView = {
   /** The person hid the introduction on the board (stored per person, for every project). */
   hidden: boolean;
+  /** The person has opened the board with the introduction before (its steps then start collapsed). */
+  seen: boolean;
   /** Project or Jira admin: may create demo work items here. */
   canCreateDemo: boolean;
   /** Demo work items in this project, open or done (at most 10 are counted). */
@@ -21,6 +24,7 @@ export type IntroView = {
 
 const DEMO_COUNT_LIMIT = 10;
 const introKey = (accountId: string) => `adl:intro:${hashAccount(accountId)}`;
+
 const fail = (code: string, message: string) => ({ ok: false as const, error: { code, message } });
 const log = (e: Record<string, unknown>) => console.log(JSON.stringify(e));
 
@@ -37,11 +41,11 @@ export function registerIntroResolvers(resolver: Resolver) {
     const jql = demoJql(key);
     // Each part degrades on its own: the intro still shows when a check fails, without the demo button.
     const [stored, canCreateDemo, demoIds] = await Promise.all([
-      kvs.get<{ hidden?: boolean }>(introKey(ctx.accountId)).catch(() => null),
+      kvs.get<IntroState>(introKey(ctx.accountId)).catch(() => null),
       canAdministerProject(key),
       jira.searchIds('user', jql, DEMO_COUNT_LIMIT).catch(() => []),
     ]);
-    const data: IntroView = { hidden: stored?.hidden === true, canCreateDemo, demoCount: demoIds.length, demoJql: jql };
+    const data: IntroView = { ...readIntroState(stored), canCreateDemo, demoCount: demoIds.length, demoJql: jql };
     return { ok: true as const, data };
   });
 
@@ -50,8 +54,22 @@ export function registerIntroResolvers(resolver: Resolver) {
     if (!ctx.accountId) return fail('VALIDATION', 'Open this page from a project.');
     const hidden = (payload as { hidden?: unknown } | undefined)?.hidden === true;
     try {
-      await kvs.set(introKey(ctx.accountId), { hidden });
+      // Hiding or showing it again means the person has seen it.
+      await kvs.set(introKey(ctx.accountId), { hidden, seen: true } satisfies IntroState);
       return { ok: true as const, data: { hidden } };
+    } catch {
+      return fail('INTERNAL', "Couldn't save that. Retry.");
+    }
+  });
+
+  resolver.define('project.markIntroSeen', async ({ context }) => {
+    const ctx = context as Ctx;
+    if (!ctx.accountId) return fail('VALIDATION', 'Open this page from a project.');
+    try {
+      const key = introKey(ctx.accountId);
+      const current = readIntroState(await kvs.get<IntroState>(key));
+      if (!current.seen) await kvs.set(key, { ...current, seen: true } satisfies IntroState);
+      return { ok: true as const, data: { seen: true } };
     } catch {
       return fail('INTERNAL', "Couldn't save that. Retry.");
     }

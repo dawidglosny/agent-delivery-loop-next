@@ -1,6 +1,6 @@
 # Privacy Policy — Agent Delivery Loop
 
-_Last updated: 19 December 2026_
+_Last updated: 22 December 2026_
 
 Agent Delivery Loop is an Atlassian Forge app for Jira. It scores how ready a work item is for an AI coding agent (AI-Fit), lets a team vote on who should deliver it (Task Poker), hands the work off with an agent brief, and tracks the agent's run, its review and the delivery outcome. This policy explains what data the app handles.
 
@@ -30,13 +30,15 @@ Every property the app writes to a work item is listed here. All of them start w
 | Task Poker sessions: state, round, facilitator and participant **Atlassian account IDs** | To run a voting session | Until the session is cancelled or the work item is deleted |
 | Task Poker votes: voter **Atlassian account ID**, chosen option and parameters | To count and reveal votes | As above |
 | App settings: thresholds, weights, issue types, field choices, design domains and agent lanes (implementer, mode, kind, model, verification gates, scope) | To configure scoring and lanes | While the app is installed |
+| The app's own copy of agent runs, review verdicts and the hand-off marker (the same fields as `next.adl.runs`, `next.adl.reviews` and `next.adl.dispatch` above, including the **account IDs** of the people who recorded, reviewed or handed off), keyed by the work item ID | The trusted record: work item properties can be written by anyone with Edit permission, so the app reads this copy and keeps the properties only as the JQL index | While the app is installed |
+| Board introduction: whether a person hid it and has seen it, under a key made of a **hash** of the account ID (never the ID itself) | To show the introduction's steps expanded only on the first visit | While the app is installed |
 | Rate-limit marks: a key made of the work item or project and a **hash** of the account ID (never the ID itself), with the time of the last action | To stop repeated writes from one person in a few seconds | One hour |
 
 ## Never stored or logged
 
 - Work item text: summary, description, labels and links. The app reads them only to compute the score.
 - The agent brief text, beyond the comment a person chooses to add to the work item.
-- Agent output: run summaries and review notes live only in the work item properties above and are never logged.
+- Agent output: run summaries and review notes live only in the work item properties above and the app's own copy in Forge storage, and are never logged.
 - Names, email addresses and avatars. Atlassian renders those from the account ID.
 - From a pasted `result.json`: local paths, the working folder, session ID, model, token usage, cost and stderr.
 
@@ -48,12 +50,12 @@ The app edits a work item only when a user asks it to, and these actions run wit
 - **Add criteria** appends acceptance criteria to the description.
 - **Link design** adds a remote link.
 - **Add to work item** posts the agent brief as a comment.
-- The admin **Create demo work items** button creates six example items.
+- **Create demo work items** (Jira admins, in the app's settings) and **Create 6 demo work items** (project admins, in the board's introduction) create six example items labelled `demo-adl`.
 
 ## Retention and deletion
 
 - Data is kept while the app is installed.
-- Deleting a work item deletes its Task Poker session and votes.
+- Deleting a work item deletes its Task Poker session and votes. The app's copy of its runs, verdicts and hand-off marker stays until the app is uninstalled.
 - "Cancel and clear decision" in Task Poker removes the decision property.
 - Uninstalling the app removes all Forge storage data, as the Forge platform does for every app.
 - Jira issue properties stay on the work item until the item is deleted.

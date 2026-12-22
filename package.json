@@ -2,7 +2,7 @@
   "name": "agent-delivery-loop-next",
   "version": "0.1.0",
   "private": true,
-  "description": "Agent Delivery Loop Next: Forge app for Jira that scores readiness, decides delegation to AI agents, and tracks runs, review sign-off and outcomes (post-Codegeist line)",
+  "description": "Agent Delivery Loop Next: Forge app for Jira that scores readiness, decides delegation to AI agents, and tracks runs, review sign-off and outcomes",
   "license": "UNLICENSED",
   "scripts": {
     "test": "vitest run",

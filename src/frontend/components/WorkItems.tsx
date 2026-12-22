@@ -45,6 +45,17 @@ const tileSelected = xcss({
   ':hover': { backgroundColor: 'color.background.selected.hovered' },
 });
 
+/**
+ * The table renders about 15px wider than the board whatever the column widths (seen live; the cause is inside
+ * UI Kit's table), so the last column's right edge is cut off. Its content keeps clear of that strip.
+ */
+const lastColumn = xcss({ paddingInlineEnd: 'space.200' });
+
+/** Room for a label on two lines, so the counts line up when one label wraps and another doesn't. */
+const tileLabel = xcss({ minHeight: '32px' });
+/** A Pressable is a button, which centres its content vertically; filled, the counts line up across a row. */
+const tileFill = xcss({ height: '100%' });
+
 const OPTION = { human: 'Human', agent: 'Agent', hybrid: 'Hybrid' } as const;
 const TIER = { small: 'S', medium: 'M', large: 'L' } as const;
 const LANE_HOLD: Record<string, string> = { unknown: 'Unknown lane', changed: 'Lane changed', blocked: 'Blocked' };
@@ -54,7 +65,10 @@ const ScoreCell = ({ r }: { r: ProjectRow }) => {
   if (r.empty) {
     return (
       <Tooltip content="No description and no acceptance criteria. It is not scored, and the average leaves it out.">
-        <Lozenge>No description</Lozenge>
+        {/* Text, not a lozenge: a lozenge never wraps and made the narrow AI-Fit column wider than its share. */}
+        <Text as="span" size="small" color="color.text.subtle">
+          No description
+        </Text>
       </Tooltip>
     );
   }
@@ -83,14 +97,16 @@ const ScoreCell = ({ r }: { r: ProjectRow }) => {
 /** The gap worth the most points, then how many more and where the score lands after all of them. */
 const FixCell = ({ r }: { r: ProjectRow }) => {
   // Gaps only matter for delegation: work kept for a person has nothing to fix here.
-  if (r.score === null || r.group === 'keepHuman') return <Text color="color.text.subtle">—</Text>;
-  if (!r.topGap) return <Text color="color.text.subtle">Nothing</Text>;
-  // Non-breaking spaces keep "+3 more gaps" and "→ 100" whole when the column wraps.
-  const rest = r.topGap.more ? `+${plural(r.topGap.more, 'more\u00a0gap', 'more\u00a0gaps').replace(' ', '\u00a0')} · ` : '';
+  if (r.score === null || r.group === 'keepHuman') return <Text as="span" color="color.text.subtle">—</Text>;
+  if (!r.topGap) return <Text as="span" color="color.text.subtle">Nothing to fix</Text>;
+  // Only "+3 more" and the score with "after" stay together: longer unbreakable runs widen the column and
+  // push the table past the board's edge.
+  const after = `${r.projectedScore}\u00a0after ${r.topGap.more ? 'all fixes' : 'the fix'}`;
+  const rest = r.topGap.more ? `+${r.topGap.more}\u00a0more · ` : '';
   return (
-    <Stack space="space.0">
-      <Text size="small">{r.topGap.title}</Text>
-      <Text size="small" color="color.text.subtle">{`${rest}→\u00a0${r.projectedScore}`}</Text>
+    <Stack space="space.025">
+      <Text as="span">{r.topGap.title}</Text>
+      <Text as="span" size="small" color="color.text.subtle">{`${rest}${after}`}</Text>
     </Stack>
   );
 };
@@ -98,26 +114,33 @@ const FixCell = ({ r }: { r: ProjectRow }) => {
 /** One decision label and at most one warning; the reason sits under the next step. */
 const DecisionCell = ({ r }: { r: ProjectRow }) => {
   const d = r.decision;
-  if (!d) return <Text color="color.text.subtle">—</Text>;
+  if (!d) return <Text as="span" color="color.text.subtle">—</Text>;
   if (d.status !== 'decided') return <Lozenge appearance="inprogress">Voting</Lozenge>;
-  const lane = r.laneState?.name ?? d.lane ?? null;
-  const label = d.option === 'human' ? 'Human' : `${OPTION[d.option]}${lane ? ` · ${lane}` : ''} · ${d.modelTier ? TIER[d.modelTier] : '?'}`;
   const hold = r.laneState ? LANE_HOLD[r.laneState.status] : undefined;
-  const review = d.option !== 'human' && d.reviewer ? (d.reviewer === 'agent' ? 'AI review' : 'Human review') : null;
+  // The lozenge holds the option only, so it never truncates; the lane, model and reviewer go under it as text.
+  const lane = r.laneState?.name ?? d.lane ?? null;
+  const details =
+    d.option === 'human'
+      ? []
+      : [lane, d.modelTier ? `Model ${TIER[d.modelTier]}` : null, d.reviewer ? (d.reviewer === 'agent' ? 'AI review' : 'Human review') : null].filter(
+          (x): x is string => !!x,
+        );
   return (
-    <Stack space="space.050">
-      <Tooltip content={`${d.consensusPct}% consensus in Task Poker`}>
-        <Lozenge appearance={d.option === 'human' ? 'default' : hold ? 'moved' : 'success'}>{label}</Lozenge>
-      </Tooltip>
-      <Inline space="space.050" alignBlock="center" shouldWrap>
-        {hold ? <Lozenge appearance="removed">{hold}</Lozenge> : r.riskWarning ? <Lozenge appearance="moved">Risky</Lozenge> : null}
-        {review && (
-          <Text size="small" color="color.text.subtle">
-            {review}
+    <Box xcss={lastColumn}>
+      <Stack space="space.050">
+        <Inline space="space.050" alignBlock="center" shouldWrap>
+          <Tooltip content={`${d.consensusPct}% consensus in Task Poker`}>
+            <Lozenge appearance={d.option === 'human' ? 'default' : hold ? 'moved' : 'success'}>{OPTION[d.option]}</Lozenge>
+          </Tooltip>
+          {hold ? <Lozenge appearance="removed">{hold}</Lozenge> : r.riskWarning ? <Lozenge appearance="moved">Risky</Lozenge> : null}
+        </Inline>
+        {details.length > 0 && (
+          <Text as="span" size="small" color="color.text.subtle">
+            {details.join(' · ')}
           </Text>
         )}
-      </Inline>
-    </Stack>
+      </Stack>
+    </Box>
   );
 };
 
@@ -127,9 +150,9 @@ const NextCell = ({ r }: { r: ProjectRow }) => {
   const why = hold ?? r.riskWarning;
   return (
     <Stack space="space.050">
-      <Text weight="medium">{r.next}</Text>
+      <Text as="span">{r.next}</Text>
       {why && (
-        <Text size="small" color="color.text.subtle">
+        <Text as="span" size="small" color="color.text.subtle">
           {why}
         </Text>
       )}
@@ -141,10 +164,10 @@ const HEAD = {
   cells: [
     // Next step right after the work item: on a narrow screen it stays in view without scrolling.
     { key: 'item', content: 'Work item', isSortable: true, width: 28 },
-    { key: 'next', content: 'Next step', width: 22 },
+    { key: 'next', content: 'Next step', width: 20 },
     { key: 'score', content: 'AI-Fit', isSortable: true, width: 10 },
     { key: 'fix', content: 'What to fix', isSortable: true, width: 24 },
-    { key: 'decision', content: 'Decision', width: 16 },
+    { key: 'decision', content: 'Decision', width: 18 },
   ],
 };
 
@@ -155,9 +178,9 @@ const toTableRow = (r: ProjectRow) => ({
       // Sort by the number, so KAN-2 comes before KAN-10 (the board shows one project).
       key: Number(r.key.split('-').pop()) || 0,
       content: (
-        <Stack space="space.0">
+        <Stack space="space.025">
           <Link href={`/browse/${r.key}`}>{r.key}</Link>
-          <Text size="small">{r.summary.length > 90 ? `${r.summary.slice(0, 90)}…` : r.summary}</Text>
+          <Text as="span">{r.summary.length > 90 ? `${r.summary.slice(0, 90)}…` : r.summary}</Text>
         </Stack>
       ),
     },
@@ -250,15 +273,19 @@ export const WorkItems = ({ view, busy, onOpenAgentWork }: { view: ProjectView; 
       <Inline space="space.100" alignBlock="stretch" shouldWrap>
         {FUNNEL.map((g) => (
           <Pressable key={g.key} xcss={filter === g.key ? tileSelected : tile} onClick={() => setFilter(filter === g.key ? 'all' : g.key)}>
+            <Box xcss={tileFill}>
             <Stack space="space.050" alignInline="start">
-              <Text size="small" color={filter === g.key ? 'color.text.selected' : 'color.text.subtle'}>
-                {g.label}
-              </Text>
+              <Box xcss={tileLabel}>
+                <Text as="span" size="small" color={filter === g.key ? 'color.text.selected' : 'color.text.subtle'}>
+                  {g.label}
+                </Text>
+              </Box>
               <Heading size="medium">{String(count(g.key))}</Heading>
-              <Text size="small" color="color.text.subtle">
+              <Text as="span" size="small" color="color.text.subtle">
                 {g.hint}
               </Text>
             </Stack>
+            </Box>
           </Pressable>
         ))}
       </Inline>

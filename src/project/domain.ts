@@ -76,3 +76,20 @@ export const isListed = (scoredType: boolean, decision: DecisionProperty | null)
 export function showIntro(hidden: boolean, rowCount: number): boolean {
   return !hidden || rowCount === 0;
 }
+
+/**
+ * Whether the introduction's steps start expanded. On the first visit, and on an empty board, they are the
+ * point of the introduction; after that they start collapsed so the board itself is in view.
+ */
+export function stepsOpen(seen: boolean, rowCount: number): boolean {
+  return !seen || rowCount === 0;
+}
+
+/** The board introduction's per-person state, as stored. v1 had only `hidden`. */
+export type IntroState = { hidden?: boolean; seen?: boolean };
+
+/** Reads any stored shape: a missing or malformed value reads as not hidden and not seen. */
+export function readIntroState(raw: unknown): { hidden: boolean; seen: boolean } {
+  const s = raw && typeof raw === 'object' ? (raw as IntroState) : {};
+  return { hidden: s.hidden === true, seen: s.seen === true };
+}

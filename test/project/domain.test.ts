@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, isApplicable, scoreIssue } from '../../src/aifit/engi
 import type { StoredResult } from '../../src/aifit/engine/types';
 import type { DecisionProperty } from '../../src/poker/domain/property';
 import type { Group } from '../../src/rovo/format';
-import { GROUP_ORDER, isListed, nextStep, showIntro, sortRows, topGap } from '../../src/project/domain';
+import { GROUP_ORDER, isListed, nextStep, readIntroState, showIntro, sortRows, stepsOpen, topGap } from '../../src/project/domain';
 import { toRow } from '../../src/project/resolvers';
 import * as F from '../aifit/fixtures';
 
@@ -132,5 +132,29 @@ describe('showIntro', () => {
 
   it('stays open on an empty board, even when hidden', () => {
     expect(showIntro(true, 0)).toBe(true);
+  });
+});
+
+describe('stepsOpen', () => {
+  it('opens the steps on the first visit and on an empty board only', () => {
+    expect(stepsOpen(false, 5)).toBe(true);
+    expect(stepsOpen(true, 5)).toBe(false);
+    expect(stepsOpen(true, 0)).toBe(true);
+  });
+});
+
+describe('readIntroState', () => {
+  it('reads the v1 shape, with only hidden, as not seen', () => {
+    expect(readIntroState({ hidden: true })).toEqual({ hidden: true, seen: false });
+  });
+
+  it('reads the current shape', () => {
+    expect(readIntroState({ hidden: false, seen: true })).toEqual({ hidden: false, seen: true });
+  });
+
+  it('reads nothing or a malformed value as not hidden and not seen', () => {
+    expect(readIntroState(undefined)).toEqual({ hidden: false, seen: false });
+    expect(readIntroState('x')).toEqual({ hidden: false, seen: false });
+    expect(readIntroState({ hidden: 'yes', seen: 1 })).toEqual({ hidden: false, seen: false });
   });
 });

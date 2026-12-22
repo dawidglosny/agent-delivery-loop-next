@@ -31,9 +31,10 @@ Module titles end in "(Next)" and everything the app stores is namespaced (`next
    - Files outside the lane's kind are flagged.
 6. **Review sign-off.** Another person with edit permission (never the one who recorded the run) can *Approve* or *Request changes* on the latest completed run. A newer run or a re-decide makes the verdict out of date. A reviewed run is never rewritten: saving it again records a new run, so the verdict goes out of date. A verdict never changes the work item's status. Runs and verdicts are kept in the app's own storage; the work item properties are only their search index (see Security).
 7. **The board** (project → *Delegation board (Next)*).
-   - *Work items* groups open items into *Ready for an agent*, *Quick wins*, *Needs refinement*, *Human-led*, *In delivery* and *Not scored yet*, with score, gaps, the decision, the last run and its review. A quick win is *Ready with gaps* with at most 2 gaps. *In delivery* is decided agent or hybrid work already handed off; the *Agent work* tab follows it from there.
+   - An introduction explains the loop in four steps. Its steps start expanded on a person's first visit and on an empty board, collapsed after that, and it can be hidden. A project admin can create the six demo work items from it.
+   - *Work items* groups open items into *Ready for an agent*, *Quick wins*, *Needs refinement*, *Human-led*, *In delivery* and *Not scored*, with score, gaps, the decision, the last run and its review. A quick win is *Ready with gaps* with at most 2 gaps. *In delivery* is decided agent or hybrid work already handed off; the *Agent work* tab follows it from there.
    - *Agent work* shows decided agent and hybrid work as a read-only state machine by lane: *To hand off → Dispatched → In review → Landed / Rework*, plus *Needs attention*. Each card says why it is there, and columns that are empty everywhere are hidden. A Landed card that was done without a review sign-off is tagged *Not reviewed*.
-8. **Outcomes.** Delivery is tracked per work item from Jira status changes. *Delivery outcomes* on the board show first-time-right rates by option, AI-Fit band and lane. Rework is a reopen after Done, or changes requested in review, counted once per item.
+8. **Outcomes.** Delivery is tracked per work item from Jira status changes. *How past delegations went* on the *Work items* tab shows first-time-right rates by option and AI-Fit band; each lane's track record is on *Agent work* and in the Task Poker reveal. Rework is a reopen after Done, or changes requested in review, counted once per item.
 
 **Settings** (Jira settings → Apps → *Agent Delivery Loop settings (Next)*, Jira admins) include:
 - thresholds and criterion weights;
@@ -79,7 +80,7 @@ nextTpDecidedAt >= -7d
 Until a distribution link is published, install it from the development environment (see [Develop](#develop)):
 
 1. `forge deploy -e development`, then `forge install -e development --site <your-site>.atlassian.net --product jira`, and approve the permissions.
-2. As a Jira admin, open **Settings (gear) → Apps → Agent Delivery Loop settings (Next)**, choose a project in *Demo data* and click **Create demo work items**. This creates six work items labelled `demo-adl`, scores them in the background (a few seconds) and links one as blocked by another.
+2. As a Jira admin, open **Settings (gear) → Apps → Agent Delivery Loop settings (Next)**, choose a project in *Demo data* and click **Create demo work items** (a project admin can also click **Create 6 demo work items** in the board's introduction). This creates six work items labelled `demo-adl`, scores them in the background (a few seconds) and links one as blocked by another.
 
 The app needs a Jira Software project (company-managed or team-managed). It works without changing any settings.
 
@@ -103,9 +104,9 @@ Expected bands for the demo items (default settings: Agent-ready ≥ 80, Ready w
 - Click **Link design**, paste any `https://www.figma.com/...` link and save. The link appears under *Web links* and the score goes up again.
 - Edit the description by hand. The score is recalculated in the background within a few seconds; reopen the panel to see it.
 
-**3. Task Poker and lanes.** Open *Retry the nightly export…* and open **Task Poker (Next)** → **Start session**.
+**3. Task Poker and lanes.** Open *Retry the nightly export…* and open **Task Poker (Next)** → **Start Task Poker**.
 - Vote *Agent* in the *Tests* lane. Because its description names `services/export/worker.ts`, the lane picker warns that it may not fit the Tests lane. A warning never blocks the vote.
-- **Reveal**, then **Finalize**. On the payments item, an autonomous lane with AI review is refused until a human reviewer is chosen.
+- **Reveal votes**, then **Accept proposal** (or adjust it and **Finalize decision**). On the payments item, an autonomous lane with AI review is refused until a human reviewer is chosen.
 
 **4. Hand off, run and review.** On the decided item:
 - Click **Hand off to agent** to read the brief. **Mark as dispatched** records the hand-off; **Add to work item** posts the brief as a comment and records it too.
@@ -173,6 +174,7 @@ src/
   run/            agent run results and the delegate-relay result.json parser
   review/         review sign-off
   outcome/        delivery outcomes and lane records
+  ledger/         the app's own copy of runs, verdicts and hand-off markers (properties are only the index)
   board/          the Agent work state machine
   project/        Delegation board resolvers
   admin/          settings and demo data
